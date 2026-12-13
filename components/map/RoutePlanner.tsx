@@ -32,17 +32,70 @@ type RoutePlannerState = {
 	 */
 	segments: EleCoord[][];
 	isRouting: boolean;
+	/** Snapshots taken before each undoable edit, most recent last. */
+	history: RouteSnapshot[];
+	/** Snapshots popped by UNDO, most recent last. Cleared by any new edit. */
+	future: RouteSnapshot[];
 };
+
+type RouteSnapshot = Pick<RoutePlannerState, 'waypoints' | 'segments'>;
+
+/** Upper bound on remembered undo steps. */
+const MAX_HISTORY = 100;
 
 type RoutePlannerAction =
 	| { type: 'ADD_POINT'; waypoint: Coord; segment: EleCoord[] }
 	| { type: 'MOVE_WAYPOINT'; index: number; waypoint: Coord; prevSegment?: EleCoord[]; nextSegment?: EleCoord[] }
 	| { type: 'DELETE_WAYPOINT'; index: number; newSegment?: EleCoord[] }
 	| { type: 'UNDO' }
+	| { type: 'REDO' }
 	| { type: 'CLEAR' }
 	| { type: 'SET_ROUTING'; value: boolean };
 
+/**
+ * Wraps the edit reducer with an undo/redo history: every edit (add, move,
+ * delete, clear) stores a snapshot of the route before it, UNDO restores
+ * the most recent snapshot and REDO re-applies an undone one.
+ */
 function routePlannerReducer(state: RoutePlannerState, action: RoutePlannerAction): RoutePlannerState {
+	const current: RouteSnapshot = { waypoints: state.waypoints, segments: state.segments };
+	switch (action.type) {
+		case 'UNDO': {
+			// Don't undo underneath an in-flight routing request; its result
+			// would be applied on top of the restored state.
+			if (state.isRouting || state.history.length === 0) return state;
+			const prev = state.history[state.history.length - 1];
+			return {
+				...prev,
+				isRouting: false,
+				history: state.history.slice(0, -1),
+				future: [...state.future, current],
+			};
+		}
+		case 'REDO': {
+			if (state.isRouting || state.future.length === 0) return state;
+			const next = state.future[state.future.length - 1];
+			return {
+				...next,
+				isRouting: false,
+				history: [...state.history, current].slice(-MAX_HISTORY),
+				future: state.future.slice(0, -1),
+			};
+		}
+		case 'SET_ROUTING':
+			return { ...state, isRouting: action.value };
+		case 'CLEAR':
+			if (state.waypoints.length === 0) return state;
+		// falls through
+		default: {
+			const next = editReducer(state, action);
+			if (next === state) return state;
+			return { ...next, history: [...state.history, current].slice(-MAX_HISTORY), future: [] };
+		}
+	}
+}
+
+function editReducer(state: RoutePlannerState, action: RoutePlannerAction): RoutePlannerState {
 	switch (action.type) {
 		case 'ADD_POINT':
 			return {
@@ -73,7 +126,7 @@ function routePlannerReducer(state: RoutePlannerState, action: RoutePlannerActio
 			const { index } = action;
 			const newWaypoints = [...state.waypoints.slice(0, index), ...state.waypoints.slice(index + 1)];
 			if (newWaypoints.length === 0) {
-				return { waypoints: [], segments: [], isRouting: false };
+				return { ...state, waypoints: [], segments: [], isRouting: false };
 			}
 			let newSegments: EleCoord[][];
 			if (index === 0) {
@@ -93,17 +146,8 @@ function routePlannerReducer(state: RoutePlannerState, action: RoutePlannerActio
 			}
 			return { ...state, waypoints: newWaypoints, segments: newSegments, isRouting: false };
 		}
-		case 'UNDO':
-			if (state.waypoints.length === 0) return state;
-			return {
-				...state,
-				waypoints: state.waypoints.slice(0, -1),
-				segments: state.segments.slice(0, -1),
-			};
 		case 'CLEAR':
-			return { waypoints: [], segments: [], isRouting: false };
-		case 'SET_ROUTING':
-			return { ...state, isRouting: action.value };
+			return { ...state, waypoints: [], segments: [], isRouting: false };
 		default:
 			return state;
 	}
@@ -125,11 +169,11 @@ function courseToInitialState(course: CourseData | null | undefined): RoutePlann
 	// Collect all trackpoints across every segment of the first track so that
 	// multi-segment activities (GPS paused/resumed) are fully represented.
 	const trackpoints = course?.tracks[0]?.segments.flatMap((s) => s.trackpoints) ?? [];
-	if (trackpoints.length === 0) return { waypoints: [], segments: [], isRouting: false };
+	if (trackpoints.length === 0) return { waypoints: [], segments: [], isRouting: false, history: [], future: [] };
 
 	if (trackpoints.length === 1) {
 		const wp: Coord = { lat: trackpoints[0].lat, lon: trackpoints[0].lon };
-		return { waypoints: [wp], segments: [[wp]], isRouting: false };
+		return { waypoints: [wp], segments: [[wp]], isRouting: false, history: [], future: [] };
 	}
 
 	// Sample evenly-spaced indices, always including the last trackpoint.
@@ -158,7 +202,7 @@ function courseToInitialState(course: CourseData | null | undefined): RoutePlann
 		}),
 	];
 
-	return { waypoints, segments, isRouting: false };
+	return { waypoints, segments, isRouting: false, history: [], future: [] };
 }
 
 function createWaypointIcon(type: 'start' | 'end' | 'via') {
@@ -189,16 +233,26 @@ function createWaypointIcon(type: 'start' | 'end' | 'via') {
 // ---------------------------------------------------------------------------
 
 /**
- * Adds a custom Leaflet toolbar with Undo / Clear buttons to the map.
+ * Adds a custom Leaflet toolbar with Undo / Redo / Clear buttons to the map.
  * Uses stable refs for callbacks so the control is only created once.
  */
-function RoutePlannerControls({ onUndo, onClear }: { onUndo: () => void; onClear: () => void }) {
+function RoutePlannerControls({
+	onUndo,
+	onRedo,
+	onClear,
+}: {
+	onUndo: () => void;
+	onRedo: () => void;
+	onClear: () => void;
+}) {
 	const map = useMap();
 	const onUndoRef = useRef(onUndo);
+	const onRedoRef = useRef(onRedo);
 	const onClearRef = useRef(onClear);
 	// Keep refs fresh after every render so the Leaflet control never holds stale callbacks.
 	useEffect(() => {
 		onUndoRef.current = onUndo;
+		onRedoRef.current = onRedo;
 		onClearRef.current = onClear;
 	});
 
@@ -208,15 +262,27 @@ function RoutePlannerControls({ onUndo, onClear }: { onUndo: () => void; onClear
 				const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
 
 				const undoBtn = L.DomUtil.create('a', '', container);
-				undoBtn.title = 'Undo last waypoint';
+				undoBtn.title = 'Undo';
 				undoBtn.href = '#';
 				undoBtn.setAttribute('role', 'button');
-				undoBtn.setAttribute('aria-label', 'Undo last waypoint');
+				undoBtn.setAttribute('aria-label', 'Undo last change');
 				undoBtn.innerHTML = '&#8617;'; // ↩
 				L.DomEvent.on(undoBtn, 'click', (e) => {
 					L.DomEvent.stopPropagation(e);
 					L.DomEvent.preventDefault(e);
 					onUndoRef.current();
+				});
+
+				const redoBtn = L.DomUtil.create('a', '', container);
+				redoBtn.title = 'Redo';
+				redoBtn.href = '#';
+				redoBtn.setAttribute('role', 'button');
+				redoBtn.setAttribute('aria-label', 'Redo last undone change');
+				redoBtn.innerHTML = '&#8618;'; // ↪
+				L.DomEvent.on(redoBtn, 'click', (e) => {
+					L.DomEvent.stopPropagation(e);
+					L.DomEvent.preventDefault(e);
+					onRedoRef.current();
 				});
 
 				const clearBtn = L.DomUtil.create('a', '', container);
@@ -380,12 +446,25 @@ export default function RoutePlanner({
 	const eleCacheRef = useRef<Map<string, number>>(new Map());
 	const coordKey = (c: { lat: number; lon: number }) => `${c.lat.toFixed(6)},${c.lon.toFixed(6)}`;
 
+	// Whether the parent currently holds a non-empty course from us.
+	const hasEmittedRouteRef = useRef(false);
+
 	useEffect(() => {
 		if (!isMountedRef.current) {
 			isMountedRef.current = true;
+			hasEmittedRouteRef.current = state.segments.length > 0;
 			return;
 		}
-		if (state.segments.length === 0) return;
+		if (state.segments.length === 0) {
+			// Undo can remove the last waypoint; tell the parent the route is gone.
+			if (hasEmittedRouteRef.current) {
+				elevationAbortRef.current?.abort();
+				setCourseRef.current({ tracks: [], routes: [], waypoints: [] });
+				hasEmittedRouteRef.current = false;
+			}
+			return;
+		}
+		hasEmittedRouteRef.current = true;
 
 		// Abort any in-flight elevation request from a previous render.
 		elevationAbortRef.current?.abort();
@@ -510,6 +589,7 @@ export default function RoutePlanner({
 	}, [state.segments]);
 
 	const handleUndo = () => dispatch({ type: 'UNDO' });
+	const handleRedo = () => dispatch({ type: 'REDO' });
 
 	const handleClear = () => {
 		dispatch({ type: 'CLEAR' });
@@ -571,12 +651,20 @@ export default function RoutePlanner({
 		dispatch({ type: 'MOVE_WAYPOINT', index, waypoint: newWp, prevSegment, nextSegment });
 	};
 
-	// Keyboard shortcut: Ctrl/Cmd+Z → undo.
+	// Keyboard shortcuts: Ctrl/Cmd+Z → undo; Ctrl/Cmd+Shift+Z or Ctrl+Y → redo.
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
-			if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+			if (!(e.ctrlKey || e.metaKey)) return;
+			// Leave text fields their own native undo/redo.
+			const target = e.target as HTMLElement | null;
+			if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+			const key = e.key.toLowerCase();
+			if (key === 'z' && !e.shiftKey) {
 				e.preventDefault();
 				dispatch({ type: 'UNDO' });
+			} else if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
+				e.preventDefault();
+				dispatch({ type: 'REDO' });
 			}
 		};
 		document.addEventListener('keydown', onKeyDown);
@@ -619,7 +707,7 @@ export default function RoutePlanner({
 	return (
 		<>
 			<MapCursorCrosshair />
-			<RoutePlannerControls onUndo={handleUndo} onClear={handleClear} />
+			<RoutePlannerControls onUndo={handleUndo} onRedo={handleRedo} onClear={handleClear} />
 			<RoutingStatusControl isRouting={state.isRouting} />
 
 			{routedPath.length > 1 && (
