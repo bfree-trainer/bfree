@@ -5,6 +5,9 @@
 import { CscMeasurements } from '../measurements';
 import { getGlobalState } from '../global';
 
+// Report 0 RPM when no new crank revolution has been seen for this long.
+const CRANK_STALE_MS = 3000;
+
 export async function startCyclingSpeedAndCadenceMeasurementNotifications(
 	server: BluetoothRemoteGATTServer,
 	cb: (res: CscMeasurements) => void
@@ -18,6 +21,8 @@ export async function startCyclingSpeedAndCadenceMeasurementNotifications(
 	let prevLastWheelEvent = null;
 	let prevCumulativeCrankRevolutions = null;
 	let prevLastCrankEvent = null;
+	let prevCadence = 0;
+	let lastCrankChangeTs: ReturnType<typeof performance.now> = 0;
 
 	const listener = (event: Event) => {
 		// @ts-ignore
@@ -64,7 +69,9 @@ export async function startCyclingSpeedAndCadenceMeasurementNotifications(
 			cumulativeCrankRevolutions = value.getUint16(wheelRevolutionDataPresent ? 7 : 1, true);
 			lastCrankEvent = value.getUint16(wheelRevolutionDataPresent ? 9 : 3, true);
 
-			if (prevLastCrankEvent !== null && prevLastWheelEvent !== null) {
+			const now = performance.now(); // monotonic, unaffected by wall-clock changes
+
+			if (prevCumulativeCrankRevolutions !== null && prevLastCrankEvent !== null) {
 				const prevRevs = prevCumulativeCrankRevolutions;
 				const curRevs = cumulativeCrankRevolutions;
 				const deltaRevs = curRevs >= prevRevs ? curRevs - prevRevs : 0xffff - prevRevs + curRevs + 1;
@@ -75,7 +82,20 @@ export async function startCyclingSpeedAndCadenceMeasurementNotifications(
 						? curLastCrankEvent - prevLastCrankEvent
 						: 0xffff - prevLastCrankEvent + curLastCrankEvent + 1;
 
-				cadence = (deltaRevs / deltaLastCrankEvent) * 60 || 0;
+				if (deltaRevs > 0 && deltaLastCrankEvent > 0) {
+					// The ‘crank event time’ is in 1/1024 second units, like the wheel event time.
+					cadence = (deltaRevs / (deltaLastCrankEvent / 1024)) * 60;
+					prevCadence = cadence;
+					lastCrankChangeTs = now;
+				} else if (now - lastCrankChangeTs < CRANK_STALE_MS) {
+					// Sensors notify ~1 Hz, faster than the crank turns at low cadence,
+					// so a notification without a new revolution is normal: hold the last value.
+					cadence = prevCadence;
+				} else {
+					cadence = 0;
+				}
+			} else {
+				lastCrankChangeTs = now;
 			}
 			prevCumulativeCrankRevolutions = cumulativeCrankRevolutions;
 			prevLastCrankEvent = lastCrankEvent;
