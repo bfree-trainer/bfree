@@ -14,13 +14,11 @@ import {
 	calcWindResistanceCoeff,
 } from 'lib/virtual_params';
 import { PowerLimits } from 'components/ride/PowerResistance';
-import RecordCard from 'components/record/RecordCard';
+import RecordCard, { recordFont } from 'components/record/RecordCard';
 
 export type Resistance = 'basic' | 'power' | 'slope';
 type SendResistanceFunc = (value: number) => Promise<void>;
 
-const objectMap = (obj: any, fn: (v: any, k: string, i: number) => any): any =>
-	Object.fromEntries(Object.entries(obj).map(([k, v], i) => [k, fn(v, k, i)]));
 const valuetext = (value: number) => `${value}`;
 
 type Params = {
@@ -34,22 +32,12 @@ type Params = {
 	};
 };
 
-// TODO this is silly now. We can just make a function that returns the needed object by key.
-function r2marks(params: Params): { [k in Resistance]: { value: number; label: string }[] } {
-	return objectMap(params, (v) => [
-		{
-			value: 0,
-			label: `0 ${v.resistanceUnit}`,
-		},
-		{
-			value: v.maxResistance / 2,
-			label: `${v.maxResistance / 2} ${v.resistanceUnit}`,
-		},
-		{
-			value: v.maxResistance,
-			label: `${v.maxResistance} ${v.resistanceUnit}`,
-		},
-	]);
+/** Scale marks at both ends of the slider's actual range. */
+function rangeMarks(min: number, max: number, unit: string): { value: number; label: string }[] {
+	return [
+		{ value: min, label: `${min} ${unit}` },
+		{ value: max, label: `${max} ${unit}` },
+	];
 }
 
 // TODO Could split this into three somehow
@@ -77,7 +65,7 @@ export default function ResistanceControl({
 			minResistance: powerLimits.min,
 			maxResistance: powerLimits.max,
 			resistanceUnit: 'W',
-			defaultResistance: Math.round(0.15 * powerLimits.max),
+			defaultResistance: Math.max(powerLimits.min, Math.round(0.15 * powerLimits.max)),
 		},
 		slope: {
 			resistanceControlName: 'Slope',
@@ -88,9 +76,11 @@ export default function ResistanceControl({
 			defaultResistance: 5,
 		},
 	};
-	const { resistanceControlName, resistanceStep, minResistance, maxResistance, defaultResistance } =
+	const { resistanceControlName, resistanceStep, minResistance, maxResistance, resistanceUnit, defaultResistance } =
 		params[resistance];
-	const marks = r2marks(params)[resistance];
+	const marks = rangeMarks(minResistance, maxResistance, resistanceUnit);
+	// Shown in the card heading; follows the thumb while dragging.
+	const [displayValue, setDisplayValue] = useState(defaultResistance);
 	const [smartTrainerControl] = useGlobalState('smart_trainer_control');
 	const [_controlParams, setControlParams] = useGlobalState('control_params');
 	const [bike] = useGlobalState('bike');
@@ -158,12 +148,12 @@ export default function ResistanceControl({
 			title={resistanceControlName}
 			titleId="resistance-control"
 			icon={IconResistance}
-			size={{ xs: 12, md: 4 }}
+			titleAside={`${displayValue} ${resistanceUnit}`}
 		>
-			{/* Side padding keeps the thumb, value label and end marks inside the card. */}
-			<Box sx={{ px: 2.5 }}>
+			{/* Side padding keeps the thumb and end marks inside the card. */}
+			<Box sx={{ px: 'clamp(0.5rem, 5cqi, 1rem)' }}>
 				<Slider
-					valueLabelDisplay="on"
+					valueLabelDisplay="auto"
 					aria-labelledby="resistance-control"
 					getAriaValueText={valuetext}
 					disabled={!enabled}
@@ -172,13 +162,16 @@ export default function ResistanceControl({
 					step={resistanceStep}
 					max={maxResistance}
 					defaultValue={defaultResistance}
+					onChange={(_ev, value) => setDisplayValue(value as number)}
 					onChangeCommitted={handleChange}
 					sx={{
-						// Room above the rail for the always-on value label.
-						mt: 4,
 						// Marks get 20px of bottom margin by default; the card padding is enough.
 						mb: 0,
-						'& .MuiSlider-markLabel': { mt: 0.5 },
+						'& .MuiSlider-markLabel': { fontSize: recordFont.small, top: '1.75rem' },
+						'& .MuiSlider-markLabel[data-index="0"]': { transform: 'translateX(-25%)' },
+						'& .MuiSlider-markLabel[data-index="1"]': { transform: 'translateX(-75%)' },
+						// Too short for the scale labels: keep just the slider.
+						'@container (max-height: 6.5rem)': { '& .MuiSlider-markLabel': { display: 'none' } },
 					}}
 				/>
 			</Box>

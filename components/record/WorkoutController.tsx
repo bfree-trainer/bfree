@@ -4,7 +4,7 @@
 
 import IconResistance from '@mui/icons-material/FitnessCenter';
 import Typography from '@mui/material/Typography';
-import RecordCard from 'components/record/RecordCard';
+import RecordCard, { recordFont } from 'components/record/RecordCard';
 import { useRouter } from 'next/router';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useGlobalState, getGlobalState, ControlParams } from 'lib/global';
@@ -202,8 +202,8 @@ export default function WorkoutController({
 
 	/* TODO Show the actual workout stats */
 	return (
-		<RecordCard title="Workout" icon={IconResistance} size={{ xs: 12, md: 4 }}>
-			<Typography variant="body1">{message}</Typography>
+		<RecordCard title="Workout" icon={IconResistance}>
+			<Typography sx={{ fontSize: recordFont.small, overflow: 'hidden' }}>{message}</Typography>
 		</RecordCard>
 	);
 }

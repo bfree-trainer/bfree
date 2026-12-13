@@ -48,11 +48,14 @@ export default function DataGraph({
 	type,
 	lapId,
 	isInteractive,
+	fill,
 }: {
 	logger: ReturnType<typeof createActivityLog>;
 	type: 'full' | 'lap';
 	lapId?: number;
 	isInteractive?: boolean;
+	/** Fill the parent's height (see Graph). */
+	fill?: boolean;
 }) {
 	const [unitSpeed] = useGlobalState('unitSpeed');
 	const speedUnit = speedUnitConv[unitSpeed];
@@ -87,5 +90,5 @@ export default function DataGraph({
 		}
 	}
 
-	return <Graph series={series} colors={measurementColors} isInteractive={isInteractive} />;
+	return <Graph series={series} colors={measurementColors} isInteractive={isInteractive} fill={fill} />;
 }

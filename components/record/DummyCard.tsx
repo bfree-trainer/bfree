@@ -4,13 +4,13 @@
 
 import IconHourglass from '@mui/icons-material/HourglassEmpty';
 import Typography from '@mui/material/Typography';
-import RecordCard from 'components/record/RecordCard';
+import RecordCard, { recordFont } from 'components/record/RecordCard';
 
 /** Placeholder shown in the control slot until the ride logger is ready. */
 export default function DummyCard() {
 	return (
-		<RecordCard title="Loading..." icon={IconHourglass} size={{ xs: 12, md: 4 }}>
-			<Typography variant="body1">Starting your ride...</Typography>
+		<RecordCard title="Loading..." icon={IconHourglass}>
+			<Typography sx={{ fontSize: recordFont.small }}>Starting your ride...</Typography>
 		</RecordCard>
 	);
 }

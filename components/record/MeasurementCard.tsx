@@ -11,7 +11,9 @@ import { useState, useEffect, useMemo } from 'react';
 import { UnitConv, speedUnitConv } from 'lib/units';
 import { useGlobalState } from 'lib/global';
 import { metricColors } from 'lib/tokens';
-import RecordCard, { RecordCardSize, RecordStatTable } from 'components/record/RecordCard';
+import Box from '@mui/material/Box';
+import { visuallyHidden } from '@mui/utils';
+import RecordCard, { recordFont } from 'components/record/RecordCard';
 
 type DisplayValue = {
 	value: number;
@@ -45,7 +47,10 @@ function getContentByType(speedUnit: UnitConv[''], type: Measurement): ContentSp
 			title: 'Speed',
 			icon: IconSpeed,
 			ribbonColor: metricColors.speed,
-			fn: (m: CscMeasurements) => ({ value: m && m.speed ? speedUnit.convTo(m.speed) : NaN, unit: speedUnit.name }),
+			fn: (m: CscMeasurements) => ({
+				value: m && m.speed ? speedUnit.convTo(m.speed) : NaN,
+				unit: speedUnit.name,
+			}),
 			digits: 1,
 		},
 		heart_rate: {
@@ -60,7 +65,7 @@ function getContentByType(speedUnit: UnitConv[''], type: Measurement): ContentSp
 	return contentByType[type];
 }
 
-export default function MeasurementCard({ type, size }: { type: Measurement; size?: RecordCardSize }) {
+export default function MeasurementCard({ type }: { type: Measurement }) {
 	const speedUnit = speedUnitConv[useGlobalState('unitSpeed')[0]];
 	const maxHr = useGlobalState('rider')[0].heartRate.max; // TODO Avoid having this for every meas
 	const [lapReset] = useGlobalState('lapResetsAgg');
@@ -114,7 +119,6 @@ export default function MeasurementCard({ type, size }: { type: Measurement; siz
 			title={title}
 			icon={icon}
 			ribbonColor={ribbonColor}
-			size={size}
 			cardSx={
 				type === 'heart_rate' && value > maxHr // TODO Could be more generic
 					? {
@@ -132,13 +136,47 @@ export default function MeasurementCard({ type, size }: { type: Measurement; siz
 					: undefined
 			}
 		>
-			<RecordStatTable
-				rows={[
-					{ label: 'Current:', value: fmt(value), unit },
-					{ label: 'Avg:', value: avg.toFixed(digits) },
-					{ label: 'Max:', value: fmt(max) },
-				]}
-			/>
+			<Box component="dl" sx={{ m: 0, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15 }}>
+				<div>
+					<Box component="dt" sx={visuallyHidden}>
+						Current
+					</Box>
+					<Box
+						component="dd"
+						sx={{
+							m: 0,
+							fontSize: recordFont.hero,
+							fontWeight: 700,
+							whiteSpace: 'nowrap',
+							overflow: 'hidden',
+						}}
+					>
+						{fmt(value)}
+						<Box component="span" sx={{ fontSize: '0.4em', fontWeight: 500, ml: '0.25em' }}>
+							{unit}
+						</Box>
+					</Box>
+				</div>
+				<Box
+					sx={{
+						display: 'flex',
+						gap: '1em',
+						fontSize: recordFont.small,
+						whiteSpace: 'nowrap',
+						'& dt': { color: 'text.secondary', mr: '0.35em' },
+						'& dd': { m: 0, fontWeight: 500 },
+					}}
+				>
+					<Box sx={{ display: 'flex' }}>
+						<dt>Avg</dt>
+						<dd>{avg.toFixed(digits)}</dd>
+					</Box>
+					<Box sx={{ display: 'flex' }}>
+						<dt>Max</dt>
+						<dd>{fmt(max)}</dd>
+					</Box>
+				</Box>
+			</Box>
 		</RecordCard>
 	);
 }
