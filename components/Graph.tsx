@@ -29,6 +29,14 @@ const StyledCard = styled(Card)(({ theme }) => ({
 	},
 }));
 
+const fillCardSx = {
+	height: '100%',
+	display: 'flex',
+	flexDirection: 'column',
+	'& > .MuiCardContent-root': { flex: 1, minHeight: 0, display: 'flex', p: 1, '&:last-child': { pb: 1 } },
+	[`& .${classes.graphContainer}`]: { height: 'auto', flex: 1, minHeight: 0 },
+} as const;
+
 // Map Nivo curve types to Recharts
 const getCurveType = (curveType: string): CurveType => {
 	const curveMap: { [key: string]: string } = {
@@ -78,6 +86,7 @@ export default function Graph({
 	enableArea = false,
 	enableLegends = false,
 	isInteractive = false,
+	fill = false,
 }: {
 	series: Series;
 	colors: string[];
@@ -95,12 +104,14 @@ export default function Graph({
 	enableArea?: boolean;
 	enableLegends?: boolean;
 	isInteractive?: boolean;
+	/** Fill the parent's height instead of using the default viewport-based height. */
+	fill?: boolean;
 }) {
 	const [setRef, isWide] = useContainerMediaQuery(400, SizeTo.UP);
 	const data = convertData(series);
 
 	return (
-		<StyledCard variant="outlined">
+		<StyledCard variant="outlined" sx={fill ? fillCardSx : undefined}>
 			<CardContent>
 				<Container className={classes.graphContainer}>
 					<ResponsiveContainer ref={setRef}>

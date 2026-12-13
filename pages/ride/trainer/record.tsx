@@ -5,7 +5,6 @@
 import Box from '@mui/material/Box';
 import Container from '@mui/material/Container';
 import DefaultErrorPage from 'next/error';
-import Grid from '@mui/material/Grid';
 import { styled } from '@mui/material/styles';
 import { useRouter } from 'next/router';
 import { useState, useEffect, useMemo, useRef } from 'react';
@@ -16,8 +15,8 @@ import MyHead from 'components/MyHead';
 import PauseModal from 'components/record/PauseModal';
 import ResistanceControl, { Resistance } from 'components/record/ResistanceControl';
 import Ride from 'components/record/Ride';
+import { RecordDashboard, RecordCardRow } from 'components/record/RecordCard';
 import Stopwatch from 'components/record/Stopwatch';
-import Title from 'components/Title';
 import WorkoutController from 'components/record/WorkoutController';
 import YouTubeSidePane from 'components/record/YouTubeSidePane';
 import { LapTriggerMethod, ActivityType } from 'lib/activity_log';
@@ -67,11 +66,7 @@ type RideType = 'free' | 'workout' | 'map' | 'virtual';
 function DataGraphCard() {
 	const [logger] = useGlobalState('currentActivityLog');
 
-	return (
-		<Grid item xs={12}>
-			<DataGraph logger={logger} type="lap" />
-		</Grid>
-	);
+	return <DataGraph logger={logger} type="lap" fill />;
 }
 
 function FreeRideDashboard() {
@@ -89,27 +84,22 @@ function FreeRideDashboard() {
 	}
 
 	return (
-		<Box>
-			<Title disableBack={true}>Free Ride</Title>
-
-			<Grid container spacing={2}>
-				<Ride />
-				{logger ? (
-					<ResistanceControl
-						resistance={resistance as Resistance}
-						rollingResistance={rollingResistance}
-						powerLimits={powerLimits}
-					/>
-				) : (
-					<DummyCard />
-				)}
-				<MeasurementCard type="cycling_cadence" />
-				<MeasurementCard type="cycling_speed" />
-				<MeasurementCard type="cycling_power" />
-				<MeasurementCard type="heart_rate" />
-				<DataGraphCard />
-			</Grid>
-		</Box>
+		<RecordDashboard title="Free Ride" graph={<DataGraphCard />}>
+			<Ride />
+			{logger ? (
+				<ResistanceControl
+					resistance={resistance as Resistance}
+					rollingResistance={rollingResistance}
+					powerLimits={powerLimits}
+				/>
+			) : (
+				<DummyCard />
+			)}
+			<MeasurementCard type="cycling_cadence" />
+			<MeasurementCard type="cycling_speed" />
+			<MeasurementCard type="cycling_power" />
+			<MeasurementCard type="heart_rate" />
+		</RecordDashboard>
 	);
 }
 
@@ -133,19 +123,14 @@ function WorkoutDashboard({
 	}
 
 	return (
-		<Box>
-			<Title disableBack={true}>Workout</Title>
-
-			<Grid container spacing={2}>
-				<Ride />
-				{logger ? <WorkoutController setMeta={setMeta} doSplit={doSplit} endRide={endRide} /> : <DummyCard />}
-				<MeasurementCard type="cycling_cadence" />
-				<MeasurementCard type="cycling_speed" />
-				<MeasurementCard type="cycling_power" />
-				<MeasurementCard type="heart_rate" />
-				<DataGraphCard />
-			</Grid>
-		</Box>
+		<RecordDashboard title="Workout" graph={<DataGraphCard />}>
+			<Ride />
+			{logger ? <WorkoutController setMeta={setMeta} doSplit={doSplit} endRide={endRide} /> : <DummyCard />}
+			<MeasurementCard type="cycling_cadence" />
+			<MeasurementCard type="cycling_speed" />
+			<MeasurementCard type="cycling_power" />
+			<MeasurementCard type="heart_rate" />
+		</RecordDashboard>
 	);
 }
 
@@ -360,22 +345,16 @@ function VirtualRideDashboard() {
 					width: '100%',
 					pointerEvents: 'none',
 					padding: 1,
+					'& .MuiCard-root': {
+						opacity: 0.85,
+						backdropFilter: 'blur(4px)',
+					},
 				}}
 			>
-				<Grid
-					container
-					direction="row"
-					spacing={1}
-					sx={{
-						'& .MuiCard-root': {
-							opacity: 0.85,
-							backdropFilter: 'blur(4px)',
-						},
-					}}
-				>
-					<Ride size={{ xs: 6, md: 4 }} />
+				<RecordCardRow maxColumns={3}>
+					<Ride />
 					<MeasurementCard type="cycling_cadence" />
-				</Grid>
+				</RecordCardRow>
 			</Box>
 			{/* Overlay: bottom — speed, power, heart rate */}
 			<Box
@@ -386,23 +365,17 @@ function VirtualRideDashboard() {
 					width: '100%',
 					pointerEvents: 'none',
 					padding: 1,
+					'& .MuiCard-root': {
+						opacity: 0.85,
+						backdropFilter: 'blur(4px)',
+					},
 				}}
 			>
-				<Grid
-					container
-					direction="row"
-					spacing={1}
-					sx={{
-						'& .MuiCard-root': {
-							opacity: 0.85,
-							backdropFilter: 'blur(4px)',
-						},
-					}}
-				>
+				<RecordCardRow maxColumns={3}>
 					<MeasurementCard type="cycling_speed" />
 					<MeasurementCard type="cycling_power" />
 					<MeasurementCard type="heart_rate" />
-				</Grid>
+				</RecordCardRow>
 			</Box>
 		</Box>
 	);
@@ -486,7 +459,7 @@ export default function RideRecord() {
 		})();
 
 		return () => {
-			wakeLock.release().catch(console.error);
+			wakeLock?.release().catch(console.error);
 			wakeLock = null;
 		};
 	}, []);
