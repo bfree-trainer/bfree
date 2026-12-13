@@ -62,6 +62,8 @@ export const modalBorder = '2px solid rgba(0, 0, 0, 0.23)' as const;
 // Card dimensions — recording cards on the ride screen
 // ---------------------------------------------------------------------------
 export const recordCardMinHeight = '10em' as const;
+/** Height of the coloured bar across the top of a record card. */
+export const recordCardRibbonHeight = '4px' as const;
 
 // ---------------------------------------------------------------------------
 // Inline icon sizing — icons placed inline with card titles
