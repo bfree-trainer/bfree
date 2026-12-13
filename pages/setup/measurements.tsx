@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ReactNode, useSyncExternalStore } from 'react';
+import { ReactNode, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Container from '@mui/material/Container';
@@ -277,11 +277,52 @@ function SourceRow({
 	);
 }
 
+/**
+ * Slide list items from their old position to the new one when the order
+ * changes, so the user can follow where a source went (FLIP technique).
+ * Returns a ref callback factory to attach to each item by a stable key.
+ */
+function useReorderAnimation(duration = 150) {
+	const nodes = useRef(new Map<string, HTMLElement>());
+	const lastTops = useRef(new Map<string, number>());
+
+	// Runs after every render, before paint: compare each item's layout
+	// position with the previous one and animate the difference away.
+	useLayoutEffect(() => {
+		const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const tops = new Map<string, number>();
+
+		nodes.current.forEach((el, key) => {
+			// offsetTop ignores transforms, so a running animation doesn't skew it.
+			const top = el.offsetTop;
+			const prev = lastTops.current.get(key);
+			tops.set(key, top);
+
+			if (!reduceMotion && prev !== undefined && prev !== top) {
+				el.animate([{ transform: `translateY(${prev - top}px)` }, { transform: 'translateY(0)' }], {
+					duration,
+					easing: 'cubic-bezier(0.2, 0, 0, 1)',
+				});
+			}
+		});
+		lastTops.current = tops;
+	});
+
+	return (key: string) => (el: HTMLElement | null) => {
+		if (el) {
+			nodes.current.set(key, el);
+		} else {
+			nodes.current.delete(key);
+		}
+	};
+}
+
 function MetricCard({ metric }: { metric: MetricDef }) {
 	const [selected, setSelected] = useGlobalState(metric.configName);
 	const unused = metric.sourceTypes.filter((s) => !selected.find((v) => v.id === s.id));
 	const rows = [...selected, ...unused];
 	const unit = useUnit(metric.kind);
+	const animateRef = useReorderAnimation();
 
 	// The live value is whatever the first enabled source with a reading provides,
 	// matching how the recorder picks a value.
@@ -364,11 +405,11 @@ function MetricCard({ metric }: { metric: MetricDef }) {
 					</Typography>
 				)}
 			</Box>
-			<Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, pb: 1 }}>
+			<Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, pb: 1, position: 'relative' }}>
 				{rows.map((source) => {
 					const index = selected.findIndex((s) => s.id === source.id);
 					return (
-						<li key={source.id}>
+						<li key={source.id} ref={animateRef(source.id)}>
 							<SourceRow
 								kind={metric.kind}
 								source={source}
