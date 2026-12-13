@@ -10,7 +10,6 @@ const PRECACHE_URLS = [
 	'/',
 	'/manifest.json',
 	'/favicon.ico',
-	'/logo.png',
 	'/icon-192x192.png',
 	'/icon-512x512.png',
 ];
