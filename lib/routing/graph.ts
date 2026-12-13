@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { Coord } from '../gpx_parser';
-import { MAX_SPEED_MS, MIN_FACTOR, type WayTags, wayProfile } from './profile';
+import { MAX_SPEED_MS, MIN_FACTOR, type RouteOptions, UNPAVED_PENALTY, type WayTags, wayProfile } from './profile';
 
 /** A way as delivered by the OSM loader: node ids plus the tags we care about. */
 export type OsmWay = { id: number; nodes: number[]; tags: WayTags };
@@ -115,6 +115,8 @@ export class RoutingGraph {
 
 	private edgeTo: number[] = [];
 	private edgeCost: number[] = [];
+	/** Per edge: 1 if the way is unpaved. */
+	private edgeUnpaved: number[] = [];
 
 	/** Undirected segments for snapping; each references its directed edges (or -1). */
 	private segA: number[] = [];
@@ -149,7 +151,7 @@ export class RoutingGraph {
 			if (idx.some((i) => i < 0)) continue; // incomplete way; a later chunk will have it
 			this.seenWays.add(way.id);
 			for (let i = 0; i + 1 < idx.length; i++) {
-				this.addSegment(idx[i], idx[i + 1], profile.forward, profile.backward);
+				this.addSegment(idx[i], idx[i + 1], profile.forward, profile.backward, profile.unpaved);
 			}
 		}
 		this.pendingCoords.clear();
@@ -192,20 +194,21 @@ export class RoutingGraph {
 		return this.ufSize[this.find(node)];
 	}
 
-	private addEdge(from: number, to: number, cost: number): number {
+	private addEdge(from: number, to: number, cost: number, unpaved: boolean): number {
 		const e = this.edgeTo.length;
 		this.edgeTo.push(to);
 		this.edgeCost.push(cost);
+		this.edgeUnpaved.push(unpaved ? 1 : 0);
 		this.adj[from].push(e);
 		return e;
 	}
 
-	private addSegment(a: number, b: number, fwdPerM: number, bwdPerM: number) {
+	private addSegment(a: number, b: number, fwdPerM: number, bwdPerM: number, unpaved: boolean) {
 		if (a === b) return;
 		const len = distM(this.lat[a], this.lon[a], this.lat[b], this.lon[b]);
 		this.union(a, b);
-		const fwd = fwdPerM > 0 ? this.addEdge(a, b, len * fwdPerM) : -1;
-		const bwd = bwdPerM > 0 ? this.addEdge(b, a, len * bwdPerM) : -1;
+		const fwd = fwdPerM > 0 ? this.addEdge(a, b, len * fwdPerM, unpaved) : -1;
+		const bwd = bwdPerM > 0 ? this.addEdge(b, a, len * bwdPerM, unpaved) : -1;
 
 		const s = this.segA.length;
 		this.segA.push(a);
@@ -297,7 +300,11 @@ export class RoutingGraph {
 	 * @returns The route geometry (starting and ending at the snapped points),
 	 *          or `null` if the points aren't connected in the loaded data.
 	 */
-	route(from: Coord, to: Coord): Coord[] | null {
+	route(from: Coord, to: Coord, options: RouteOptions = {}): Coord[] | null {
+		// Penalties are >= 1, so the A* heuristic stays admissible.
+		const unpavedPenalty = options.avoidUnpaved ? UNPAVED_PENALTY : 1;
+		const cost = (e: number) => (this.edgeUnpaved[e] ? this.edgeCost[e] * unpavedPenalty : this.edgeCost[e]);
+
 		const s = this.snap(from);
 		const g = this.snap(to);
 		if (!s || !g) return null;
@@ -306,8 +313,8 @@ export class RoutingGraph {
 		const sB = this.segB[s.seg];
 		const gA = this.segA[g.seg];
 		const gB = this.segB[g.seg];
-		const fwdCost = (seg: number) => (this.segFwd[seg] >= 0 ? this.edgeCost[this.segFwd[seg]] : -1);
-		const bwdCost = (seg: number) => (this.segBwd[seg] >= 0 ? this.edgeCost[this.segBwd[seg]] : -1);
+		const fwdCost = (seg: number) => (this.segFwd[seg] >= 0 ? cost(this.segFwd[seg]) : -1);
+		const bwdCost = (seg: number) => (this.segBwd[seg] >= 0 ? cost(this.segBwd[seg]) : -1);
 
 		// Both points on the same segment, and the direction between them is allowed.
 		let best = Infinity;
@@ -366,7 +373,7 @@ export class RoutingGraph {
 
 			for (const e of this.adj[u]) {
 				const v = this.edgeTo[e];
-				const nd = du + this.edgeCost[e];
+				const nd = du + cost(e);
 				if (nd < (dist.get(v) ?? Infinity)) {
 					dist.set(v, nd);
 					prev.set(v, u);

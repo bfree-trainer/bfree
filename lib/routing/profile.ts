@@ -18,7 +18,22 @@ export type WayProfile = {
 	forward: number;
 	/** Cost multiplier per metre going against the node order, or 0 if forbidden. */
 	backward: number;
+	/** Gravel, dirt or similar: avoidable on request. */
+	unpaved: boolean;
 };
+
+/** Options that can change per routing request without rebuilding the graph. */
+export type RouteOptions = {
+	/** Stay off gravel, dirt and other unpaved surfaces wherever possible. */
+	avoidUnpaved?: boolean;
+};
+
+/**
+ * Cost multiplier for unpaved ways when they should be avoided.  A penalty
+ * rather than a ban: if gravel is the only way to reach a waypoint, the
+ * route still uses it instead of failing.
+ */
+export const UNPAVED_PENALTY = 50;
 
 /** Highway types requested from OSM.  Everything else is ignored. */
 export const ROUTABLE_HIGHWAYS = [
@@ -152,6 +167,33 @@ const SMOOTHNESS_SPEED: Record<string, number> = {
 	impassable: 0,
 };
 
+/** Surfaces that count as paved even though they slow you down. */
+const PAVED_SURFACES = new Set([
+	'paved',
+	'asphalt',
+	'concrete',
+	'concrete:plates',
+	'concrete:lanes',
+	'paving_stones',
+	'sett',
+	'cobblestone',
+	'unhewn_cobblestone',
+	'metal',
+	'wood',
+	'chipseal',
+]);
+
+/** Highway types that are usually unpaved when the surface isn't tagged. */
+const USUALLY_UNPAVED = new Set(['track', 'path', 'bridleway']);
+
+function isUnpaved(tags: WayTags): boolean {
+	const surface = tags.surface;
+	if (surface) return !PAVED_SURFACES.has(surface);
+	const tracktype = tags.tracktype;
+	if (tracktype) return tracktype !== 'grade1';
+	return USUALLY_UNPAVED.has(tags.highway);
+}
+
 const YES = new Set(['yes', 'designated', 'permissive', 'destination']);
 const NO = new Set(['no', 'private', 'agricultural', 'forestry', 'delivery', 'use_sidepath']);
 
@@ -233,5 +275,6 @@ export function wayProfile(tags: WayTags): WayProfile | null {
 	return {
 		forward: fwdAllowed ? forward : 0,
 		backward: bwdAllowed ? forward : 0,
+		unpaved: isUnpaved(tags),
 	};
 }

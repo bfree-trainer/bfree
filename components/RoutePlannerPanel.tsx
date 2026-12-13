@@ -53,6 +53,7 @@ const DynamicRoutePlanner = dynamic<RoutePlannerArg>(() => import('./map/RoutePl
 const DynamicEle = dynamic<EleArg>(() => import('./map/Ele'), { ssr: false });
 
 const DEFAULT_COURSE_NAME = 'Untitled';
+const AVOID_UNPAVED_KEY = 'bfree.routing.avoidUnpaved';
 
 const RouteSwitch = styled((props: SwitchProps) => (
 	<Switch
@@ -193,6 +194,24 @@ export default function RoutePlannerPanel({ onCourseChange, onEditModeChange }: 
 	/** Increment to force-remount the RoutePlanner (e.g. on "Clear Map"). */
 	const [routePlannerKey, setRoutePlannerKey] = useState(0);
 	const [routingMode, setRoutingMode] = useState<'roads' | 'popular'>('roads');
+	const [avoidUnpaved, setAvoidUnpaved] = useState(false);
+	// Remember the surface preference between visits.  Read after mount so
+	// the server-rendered markup matches the first client render.
+	useEffect(() => {
+		try {
+			setAvoidUnpaved(localStorage.getItem(AVOID_UNPAVED_KEY) === '1');
+		} catch {
+			// Storage unavailable (e.g. private mode): keep the default.
+		}
+	}, []);
+	const handleAvoidUnpavedChange = (value: boolean) => {
+		setAvoidUnpaved(value);
+		try {
+			localStorage.setItem(AVOID_UNPAVED_KEY, value ? '1' : '0');
+		} catch {
+			// Not persisted; the choice still applies to this session.
+		}
+	};
 	const [showMarker, setShowMarker] = useState<boolean>(false);
 	const [markerCoord, setMarkerCoord] = useState<[number, number]>([51.505, -0.09]);
 	const [homeCoord, setHomeCoord] = useState<[number, number]>([51.505, -0.09]);
@@ -450,6 +469,17 @@ export default function RoutePlannerPanel({ onCourseChange, onEditModeChange }: 
 								<MenuItem value="popular">Follow Popular Routes</MenuItem>
 							</Select>
 						</FormControl>
+						<FormControlLabel
+							disabled={!editMode}
+							control={
+								<Switch
+									checked={avoidUnpaved}
+									onChange={(e) => handleAvoidUnpavedChange(e.target.checked)}
+								/>
+							}
+							label="Avoid gravel"
+							sx={{ ml: 0, mr: 0, '@media (pointer: coarse)': { minHeight: 44 } }}
+						/>
 						<Button
 							variant="contained"
 							color="success"
@@ -493,6 +523,7 @@ export default function RoutePlannerPanel({ onCourseChange, onEditModeChange }: 
 									setCourse={setCourse}
 									initialCourse={course}
 									popularityRouting={routingMode === 'popular'}
+									avoidUnpaved={avoidUnpaved}
 								/>
 							) : null}
 							{course && !editMode ? <DynamicCourse course={course} /> : null}
