@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: Olli Vanhoja <olli.vanhoja@gmail.com>
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-![Bfree logo](/doc/images/logo_tn.png)
+<img src="doc/images/logo_tn.png" alt="Bfree logo" width="64" height="71">
 
 Bfree
 ======

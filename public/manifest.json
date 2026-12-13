@@ -1,6 +1,6 @@
 {
-  "name": "bfree",
-  "short_name": "bfree",
+  "name": "Bfree",
+  "short_name": "Bfree",
   "description": "Free cycling trainer app",
   "start_url": "/",
   "display": "standalone",
