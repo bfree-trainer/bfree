@@ -9,8 +9,15 @@ import RecordCard, { recordFont } from 'components/record/RecordCard';
 /** Placeholder shown in the control slot until the ride logger is ready. */
 export default function DummyCard() {
 	return (
-		<RecordCard title="Loading..." icon={IconHourglass}>
-			<Typography sx={{ fontSize: recordFont.small }}>Starting your ride...</Typography>
+		<RecordCard
+			title="Starting"
+			icon={IconHourglass}
+			iconColor="primary.main"
+			bodySx={{ justifyContent: 'center' }}
+		>
+			<Typography sx={{ fontSize: recordFont.small, color: 'text.secondary' }}>
+				Getting your ride ready…
+			</Typography>
 		</RecordCard>
 	);
 }

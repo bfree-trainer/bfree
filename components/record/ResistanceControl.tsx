@@ -14,7 +14,7 @@ import {
 	calcWindResistanceCoeff,
 } from 'lib/virtual_params';
 import { PowerLimits } from 'components/ride/PowerResistance';
-import RecordCard, { recordFont } from 'components/record/RecordCard';
+import RecordCard, { recordFont, recordNumberSx } from 'components/record/RecordCard';
 
 export type Resistance = 'basic' | 'power' | 'slope';
 type SendResistanceFunc = (value: number) => Promise<void>;
@@ -31,14 +31,6 @@ type Params = {
 		defaultResistance: number;
 	};
 };
-
-/** Scale marks at both ends of the slider's actual range. */
-function rangeMarks(min: number, max: number, unit: string): { value: number; label: string }[] {
-	return [
-		{ value: min, label: `${min} ${unit}` },
-		{ value: max, label: `${max} ${unit}` },
-	];
-}
 
 // TODO Could split this into three somehow
 export default function ResistanceControl({
@@ -78,8 +70,7 @@ export default function ResistanceControl({
 	};
 	const { resistanceControlName, resistanceStep, minResistance, maxResistance, resistanceUnit, defaultResistance } =
 		params[resistance];
-	const marks = rangeMarks(minResistance, maxResistance, resistanceUnit);
-	// Shown in the card heading; follows the thumb while dragging.
+	// Shown above the slider; follows the thumb while dragging.
 	const [displayValue, setDisplayValue] = useState(defaultResistance);
 	const [smartTrainerControl] = useGlobalState('smart_trainer_control');
 	const [_controlParams, setControlParams] = useGlobalState('control_params');
@@ -148,16 +139,42 @@ export default function ResistanceControl({
 			title={resistanceControlName}
 			titleId="resistance-control"
 			icon={IconResistance}
-			titleAside={`${displayValue} ${resistanceUnit}`}
+			iconColor="primary.main"
 		>
-			{/* Side padding keeps the thumb and end marks inside the card. */}
-			<Box sx={{ px: 'clamp(0.5rem, 5cqi, 1rem)' }}>
+			<Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1 }}>
+				<Box component="output" aria-live="polite" sx={{ ...recordNumberSx, fontSize: recordFont.heroPair }}>
+					{displayValue}
+					<Box
+						component="span"
+						sx={{
+							fontSize: '0.5em',
+							fontWeight: 600,
+							letterSpacing: 0,
+							ml: '0.3em',
+							color: 'text.secondary',
+						}}
+					>
+						{resistanceUnit}
+					</Box>
+				</Box>
+				<Box
+					sx={{
+						fontSize: recordFont.small,
+						color: 'text.secondary',
+						whiteSpace: 'nowrap',
+						fontVariantNumeric: 'tabular-nums',
+					}}
+				>
+					{minResistance}–{maxResistance}
+				</Box>
+			</Box>
+			{/* Side padding keeps the thumb inside the card. */}
+			<Box sx={{ px: 1 }}>
 				<Slider
-					valueLabelDisplay="auto"
+					valueLabelDisplay="off"
 					aria-labelledby="resistance-control"
 					getAriaValueText={valuetext}
 					disabled={!enabled}
-					marks={marks}
 					min={minResistance}
 					step={resistanceStep}
 					max={maxResistance}
@@ -165,13 +182,11 @@ export default function ResistanceControl({
 					onChange={(_ev, value) => setDisplayValue(value as number)}
 					onChangeCommitted={handleChange}
 					sx={{
-						// Marks get 20px of bottom margin by default; the card padding is enough.
-						mb: 0,
-						'& .MuiSlider-markLabel': { fontSize: recordFont.small, top: '1.75rem' },
-						'& .MuiSlider-markLabel[data-index="0"]': { transform: 'translateX(-25%)' },
-						'& .MuiSlider-markLabel[data-index="1"]': { transform: 'translateX(-75%)' },
-						// Too short for the scale labels: keep just the slider.
-						'@container (max-height: 6.5rem)': { '& .MuiSlider-markLabel': { display: 'none' } },
+						display: 'block',
+						// MUI adds 20px above and below on touch screens. The thumb's own 42px
+						// touch area is enough, and the extra padding doesn't fit short cards.
+						py: '10px',
+						'@media (pointer: coarse)': { py: '10px' },
 					}}
 				/>
 			</Box>

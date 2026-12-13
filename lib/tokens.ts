@@ -48,6 +48,17 @@ export const chartColors = {
 } as const;
 
 /**
+ * Darker companions to metricColors for icons and small text on white,
+ * where the pastel metric colours are too light to read (WCAG AA).
+ */
+export const metricAccentColors = {
+	heartRate: '#c62828',
+	power: '#4f7d1f',
+	speed: '#0b6fa4',
+	cadence: '#5e35b1',
+} as const;
+
+/**
  * Ordered array matching the DataGraph series order:
  * [heart_rate, power, speed]
  */
@@ -61,8 +72,9 @@ export const modalBorder = '2px solid rgba(0, 0, 0, 0.23)' as const;
 // ---------------------------------------------------------------------------
 // Card dimensions — recording cards on the ride screen
 // ---------------------------------------------------------------------------
-/** Height of the coloured bar across the top of a record card. */
-export const recordCardRibbonHeight = '4px' as const;
+/** Record card surface: hairline border instead of a shadow. */
+export const recordCardBorder = '1px solid #e4e6eb' as const;
+export const recordCardRadius = '12px' as const;
 /** Height of the fixed bottom action bar (MUI BottomNavigation) on the ride screen, in px. */
 export const recordBottomBarHeight = 56;
 

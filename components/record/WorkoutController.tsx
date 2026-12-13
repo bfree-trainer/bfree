@@ -202,8 +202,15 @@ export default function WorkoutController({
 
 	/* TODO Show the actual workout stats */
 	return (
-		<RecordCard title="Workout" icon={IconResistance}>
-			<Typography sx={{ fontSize: recordFont.small, overflow: 'hidden' }}>{message}</Typography>
+		<RecordCard
+			title="Workout"
+			icon={IconResistance}
+			iconColor="primary.main"
+			bodySx={{ justifyContent: 'center' }}
+		>
+			<Typography sx={{ fontSize: recordFont.small, color: 'text.secondary', overflow: 'hidden' }}>
+				{message}
+			</Typography>
 		</RecordCard>
 	);
 }

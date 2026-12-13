@@ -10,7 +10,9 @@ import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tool
 import { getElapsedTimeStr } from 'lib/format';
 import { CurveType } from 'recharts/types/shape/Curve';
 import useContainerMediaQuery, { SizeTo } from 'lib/useContainerMediaQuery';
-import { useRef } from 'react';
+import Box from '@mui/material/Box';
+import Typography from '@mui/material/Typography';
+import { chartColors } from 'lib/tokens';
 
 const PREFIX = 'Graph';
 const classes = {
@@ -28,14 +30,6 @@ const StyledCard = styled(Card)(({ theme }) => ({
 		},
 	},
 }));
-
-const fillCardSx = {
-	height: '100%',
-	display: 'flex',
-	flexDirection: 'column',
-	'& > .MuiCardContent-root': { flex: 1, minHeight: 0, display: 'flex', p: 1, '&:last-child': { pb: 1 } },
-	[`& .${classes.graphContainer}`]: { height: 'auto', flex: 1, minHeight: 0 },
-} as const;
 
 // Map Nivo curve types to Recharts
 const getCurveType = (curveType: string): CurveType => {
@@ -104,14 +98,83 @@ export default function Graph({
 	enableArea?: boolean;
 	enableLegends?: boolean;
 	isInteractive?: boolean;
-	/** Fill the parent's height instead of using the default viewport-based height. */
+	/** Fill the parent's height, without the card frame (the parent provides it). */
 	fill?: boolean;
 }) {
 	const [setRef, isWide] = useContainerMediaQuery(400, SizeTo.UP);
 	const data = convertData(series);
 
+	if (fill) {
+		const tick = { fontSize: 11, fill: chartColors.tickLabel };
+
+		return (
+			<Box sx={{ position: 'relative', width: '100%', height: '100%', minHeight: 0 }}>
+				<ResponsiveContainer ref={setRef}>
+					<LineChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}>
+						<CartesianGrid vertical={false} stroke={chartColors.grid} />
+						<XAxis
+							dataKey="x"
+							tickFormatter={getElapsedTimeStr}
+							tick={tick}
+							tickLine={false}
+							axisLine={{ stroke: chartColors.axis }}
+							minTickGap={32}
+							interval="preserveStartEnd"
+						/>
+						<YAxis
+							yAxisId="left"
+							orientation="left"
+							hide={!isWide}
+							allowDecimals={false}
+							tick={tick}
+							tickLine={false}
+							axisLine={false}
+							width={36}
+						/>
+						<YAxis
+							yAxisId="right"
+							orientation="right"
+							hide={!isWide}
+							allowDecimals={false}
+							tick={tick}
+							tickLine={false}
+							axisLine={false}
+							width={36}
+						/>
+						{series.map((s, index) => (
+							<Line
+								key={s.id}
+								type={getCurveType(curve)}
+								dataKey={s.id}
+								stroke={colors[index]}
+								strokeWidth={2}
+								dot={false}
+								yAxisId={index === 0 ? 'left' : 'right'}
+								isAnimationActive={false}
+							/>
+						))}
+					</LineChart>
+				</ResponsiveContainer>
+				{data.length === 0 ? (
+					<Typography
+						sx={{
+							position: 'absolute',
+							inset: 0,
+							display: 'grid',
+							placeItems: 'center',
+							fontSize: '0.875rem',
+							color: 'text.secondary',
+						}}
+					>
+						Waiting for the first data points…
+					</Typography>
+				) : null}
+			</Box>
+		);
+	}
+
 	return (
-		<StyledCard variant="outlined" sx={fill ? fillCardSx : undefined}>
+		<StyledCard variant="outlined">
 			<CardContent>
 				<Container className={classes.graphContainer}>
 					<ResponsiveContainer ref={setRef}>
