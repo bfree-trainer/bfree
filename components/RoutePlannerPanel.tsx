@@ -4,32 +4,39 @@
 
 import IconBike from '@mui/icons-material/DirectionsBike';
 import IconHome from '@mui/icons-material/Home';
+import IconClear from '@mui/icons-material/LayersClearOutlined';
+import IconMap from '@mui/icons-material/MapOutlined';
+import IconMyLocation from '@mui/icons-material/MyLocation';
 import IconRoute from '@mui/icons-material/Route';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
-import FormControl from '@mui/material/FormControl';
+import Divider from '@mui/material/Divider';
 import FormControlLabel from '@mui/material/FormControlLabel';
-import FormGroup from '@mui/material/FormGroup';
-import Grid from '@mui/material/Grid';
-import InputLabel from '@mui/material/InputLabel';
+import IconButton from '@mui/material/IconButton';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import Select from '@mui/material/Select';
 import Snackbar from '@mui/material/Snackbar';
-import Switch, { type SwitchProps } from '@mui/material/Switch';
-import { styled } from '@mui/material/styles';
+import Switch from '@mui/material/Switch';
+import type { Theme } from '@mui/material/styles';
 import TextField from '@mui/material/TextField';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import type L from 'leaflet';
-import { type CourseData, getMapBounds, gpxDocument2obj } from 'lib/gpx_parser';
+import { useGlobalState } from 'lib/global';
+import { type CourseData, courseDistanceM, getMapBounds, gpxDocument2obj } from 'lib/gpx_parser';
+import haversine from 'lib/haversine';
 import type { PersistedCourse } from 'lib/orm';
 import { courseRepository } from 'lib/orm';
+import { smartDistanceUnitFormat } from 'lib/units';
 import { parseXmlFile } from 'lib/xml_parser';
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CourseList from './CourseList';
 import ImportCourse from './ImportCourse';
 import type { MapCourseArg as CourseArg } from './map/Course';
@@ -55,73 +62,90 @@ const DynamicEle = dynamic<EleArg>(() => import('./map/Ele'), { ssr: false });
 const DEFAULT_COURSE_NAME = 'Untitled';
 const AVOID_UNPAVED_KEY = 'bfree.routing.avoidUnpaved';
 
-const RouteSwitch = styled((props: SwitchProps) => (
-	<Switch
-		focusVisibleClassName=".Mui-focusVisible"
-		disableRipple
-		{...props}
-		icon={
-			<Box
-				sx={{
-					display: 'flex',
-					justifyContent: 'center',
-					alignItems: 'center',
-					width: 32,
-					height: 32,
-					borderRadius: '50%',
-					backgroundColor: 'background.paper',
-					boxShadow: '0 2px 4px 0 rgba(0,0,0,0.2)',
-				}}
+/** Width of the details sidebar on wide screens. */
+const SIDEBAR_WIDTH = 360;
+/**
+ * On wide screens the planner fills the viewport between the fixed app bar
+ * (64 px from `sm` up) and the fixed bottom navigation (56 px).
+ */
+const WORKSPACE_HEIGHT_MD = 'calc(100dvh - 64px - 56px)';
+
+/** Small uppercase section heading used in the sidebar. */
+function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
+	return (
+		<Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+			<Typography
+				variant="overline"
+				component="h2"
+				color="text.secondary"
+				sx={{ letterSpacing: 1.2, lineHeight: 1.5, fontWeight: 500 }}
 			>
-				<IconRoute sx={{ fontSize: 20, color: 'text.secondary' }} />
-			</Box>
-		}
-		checkedIcon={
-			<Box
-				sx={{
-					display: 'flex',
-					justifyContent: 'center',
-					alignItems: 'center',
-					width: 32,
-					height: 32,
-					borderRadius: '50%',
-					backgroundColor: 'primary.main',
-					boxShadow: '0 2px 4px 0 rgba(0,0,0,0.2)',
-				}}
+				{children}
+			</Typography>
+			{action}
+		</Box>
+	);
+}
+
+/** A large, glanceable number with a caption. */
+function Stat({ value, label }: { value: string; label: string }) {
+	return (
+		<Box sx={{ minWidth: 0 }}>
+			<Typography
+				component="div"
+				sx={{ fontSize: 24, fontWeight: 700, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}
+				noWrap
 			>
-				<IconRoute sx={{ fontSize: 20, color: 'common.white' }} />
-			</Box>
+				{value}
+			</Typography>
+			<Typography variant="caption" color="text.secondary" noWrap component="div">
+				{label}
+			</Typography>
+		</Box>
+	);
+}
+
+/**
+ * The elevation model includes buildings and bridges, which show up as short
+ * spikes along city routes.  Elevation is averaged over this distance either
+ * side of each point before summing the climb, and rises smaller than
+ * `CLIMB_THRESHOLD_M` are ignored.
+ */
+const CLIMB_SMOOTHING_M = 150;
+const CLIMB_THRESHOLD_M = 3;
+
+/** Approximate total climb in metres. */
+function elevationGainM(course: CourseData): number {
+	let gain = 0;
+	for (const track of course.tracks) {
+		for (const seg of track.segments) {
+			const pts = seg.trackpoints.filter((tp) => tp.ele != null);
+			if (pts.length < 2) continue;
+			// Cumulative distance along the segment.
+			const dist = [0];
+			for (let i = 1; i < pts.length; i++) {
+				dist.push(dist[i - 1] + haversine([pts[i - 1].lat, pts[i - 1].lon], [pts[i].lat, pts[i].lon]));
+			}
+			// Sliding-window mean of elevation within ±CLIMB_SMOOTHING_M.
+			let lo = 0;
+			let hi = 0;
+			let sum = 0;
+			let base: number | undefined;
+			for (let i = 0; i < pts.length; i++) {
+				while (hi < pts.length && dist[hi] <= dist[i] + CLIMB_SMOOTHING_M) sum += pts[hi++].ele;
+				while (dist[lo] < dist[i] - CLIMB_SMOOTHING_M) sum -= pts[lo++].ele;
+				const ele = sum / (hi - lo);
+				if (base === undefined || ele < base) {
+					base = ele;
+				} else if (ele - base >= CLIMB_THRESHOLD_M) {
+					gain += ele - base;
+					base = ele;
+				}
+			}
 		}
-	/>
-))(({ theme }) => ({
-	width: 64,
-	height: 36,
-	padding: 0,
-	margin: 8,
-	'@media (pointer: coarse)': {
-		height: 44,
-		width: 72,
-	},
-	'& .MuiSwitch-switchBase': {
-		padding: 2,
-		'&.Mui-checked': {
-			transform: 'translateX(28px)',
-			'& + .MuiSwitch-track': {
-				backgroundColor: theme.palette.primary.light,
-				opacity: 1,
-				border: 0,
-			},
-		},
-	},
-	'& .MuiSwitch-track': {
-		borderRadius: 36 / 2,
-		backgroundColor: theme.palette.grey[300],
-		opacity: 1,
-		transition: theme.transitions.create(['background-color'], {
-			duration: 500,
-		}),
-	},
-}));
+	}
+	return gain;
+}
 
 function MyLocationButton({
 	map,
@@ -146,7 +170,7 @@ function MyLocationButton({
 				const pos: [number, number] = [position.coords.latitude, position.coords.longitude];
 				setPosition(pos);
 				if (map) {
-					map.flyTo(pos, map.getZoom());
+					map.flyTo(pos, Math.max(map.getZoom(), 14));
 				}
 			},
 			(err) => {
@@ -170,25 +194,35 @@ function MyLocationButton({
 	};
 
 	return (
-		<Button
-			variant="outlined"
-			onClick={getMyLocation}
-			disabled={loading}
-			sx={{ '@media (pointer: coarse)': { minHeight: 44 } }}
-		>
-			{loading ? <CircularProgress size={20} /> : 'My Location'}
-		</Button>
+		<Tooltip title="Go to my location">
+			<span>
+				<IconButton aria-label="Go to my location" onClick={getMyLocation} disabled={loading}>
+					{loading ? <CircularProgress size={20} /> : <IconMyLocation />}
+				</IconButton>
+			</span>
+		</Tooltip>
 	);
 }
+
+export type RouteStat = { label: string; value: string };
 
 export type RoutePlannerPanelProps = {
 	/** Called whenever the active course or its name changes. */
 	onCourseChange?: (course: CourseData | null, courseName: string) => void;
 	/** Called whenever the edit (route planning) mode changes. */
 	onEditModeChange?: (editMode: boolean) => void;
+	/** Extra figures shown next to distance and climb (e.g. an estimated ride time). */
+	extraStats?: RouteStat[];
+	/** A short note shown under the route figures. */
+	statsNote?: string;
 };
 
-export default function RoutePlannerPanel({ onCourseChange, onEditModeChange }: RoutePlannerPanelProps) {
+export default function RoutePlannerPanel({
+	onCourseChange,
+	onEditModeChange,
+	extraStats,
+	statsNote,
+}: RoutePlannerPanelProps) {
 	const [map, setMap] = useState(null);
 	const [editMode, setEditMode] = useState(false);
 	/** Increment to force-remount the RoutePlanner (e.g. on "Clear Map"). */
@@ -218,7 +252,6 @@ export default function RoutePlannerPanel({ onCourseChange, onEditModeChange }: 
 	const [course, setCourse] = useState<CourseData | null>(null);
 	const [courseName, setCourseName] = useState<string>(DEFAULT_COURSE_NAME);
 	const bounds = useMemo(() => course && getMapBounds(course), [course]);
-	const mapHeight = 'clamp(300px, 55vh, 650px)';
 	const [changeCount, setChangeCount] = useState<number>(0);
 	/**
 	 * Reference to the last saved version of the course.
@@ -228,6 +261,8 @@ export default function RoutePlannerPanel({ onCourseChange, onEditModeChange }: 
 	const [isSaving, setIsSaving] = useState(false);
 	const [snackMsg, setSnackMsg] = useState<string | null>(null);
 	const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+	const isNarrow = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
+	const [unitDistance] = useGlobalState('unitDistance');
 
 	const handleShowMarker = useCallback((en: boolean) => setShowMarker(en), []);
 	const handleCloseSnack = useCallback(() => setSnackMsg(null), []);
@@ -304,6 +339,10 @@ export default function RoutePlannerPanel({ onCourseChange, onEditModeChange }: 
 		course && (course.tracks[0]?.segments[0]?.trackpoints?.length > 0 || course.routes[0]?.routepoints?.length > 0);
 	const hasUnsavedChanges = Boolean(routeHasData && course !== lastSavedCourse);
 
+	const distanceM = useMemo(() => (course ? courseDistanceM(course) : 0), [course]);
+	const climbM = useMemo(() => (course ? elevationGainM(course) : 0), [course]);
+	const hasTrack = (course?.tracks[0]?.segments[0]?.trackpoints?.length ?? 0) > 1;
+
 	useEffect(() => {
 		// Don't auto-zoom while the route planner is active — it would pan/zoom on every waypoint.
 		if (editMode) return;
@@ -312,10 +351,13 @@ export default function RoutePlannerPanel({ onCourseChange, onEditModeChange }: 
 			bounds &&
 			[bounds.minlat, bounds.minlon, bounds.maxlat, bounds.maxlon].every((v) => Number.isFinite(v))
 		) {
-			map.fitBounds([
-				[bounds.minlat, bounds.minlon],
-				[bounds.maxlat, bounds.maxlon],
-			]);
+			map.fitBounds(
+				[
+					[bounds.minlat, bounds.minlon],
+					[bounds.maxlat, bounds.maxlon],
+				],
+				{ padding: [24, 24] }
+			);
 		}
 	}, [map, bounds, editMode]);
 
@@ -378,10 +420,6 @@ export default function RoutePlannerPanel({ onCourseChange, onEditModeChange }: 
 		setRoutePlannerKey((k) => k + 1);
 	};
 
-	const handleEditModeChange = (checked: boolean) => {
-		setEditMode(checked);
-	};
-
 	/** Persist the current in-memory route to localStorage. */
 	const saveCurrentRoute = async () => {
 		if (!course || isSaving) return;
@@ -406,108 +444,102 @@ export default function RoutePlannerPanel({ onCourseChange, onEditModeChange }: 
 		}
 	};
 
-	const mapContainerSx = useMemo(
-		() => ({
-			borderRadius: 1,
-			overflow: 'hidden',
-			border: 2,
-			borderColor: editMode ? 'primary.main' : 'transparent',
-			transition: 'border-color 0.2s ease-out',
-		}),
-		[editMode]
-	);
+	const saveStatus = !routeHasData ? null : hasUnsavedChanges ? 'Unsaved changes' : 'Saved';
 
 	return (
 		<>
-			<Grid container spacing={2}>
-				{/* ── Header: course name + actions (left) | Courses label (right) ── */}
-				<Grid item xs={12} md={8} sx={{ minWidth: 0 }}>
-					<TextField
-						value={courseName}
-						onChange={(e) => setCourseName(e.target.value)}
-						variant="standard"
-						size="small"
-						label="Course name"
-						inputProps={{ maxLength: 200 }}
-						sx={{ width: '100%', mb: 1 }}
-						color={hasUnsavedChanges ? 'warning' : 'primary'}
-					/>
-					<Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
-						<ImportCourse newCourse={newCourse} />
-						<MyLocationButton map={map} setPosition={setHomeCoord} onError={setSnackMsg} />
-						<Button
-							variant="outlined"
-							color="error"
-							onClick={handleClearMap}
-							sx={{ borderColor: 'error.light', '@media (pointer: coarse)': { minHeight: 44 } }}
+			<Box
+				sx={{
+					display: 'grid',
+					gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: `minmax(0, 1fr) ${SIDEBAR_WIDTH}px` },
+					height: { md: WORKSPACE_HEIGHT_MD },
+					bgcolor: 'background.paper',
+				}}
+			>
+				{/* ── Map column: toolbar + map ── */}
+				<Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
+					<Box
+						role="toolbar"
+						aria-label="Route planner tools"
+						sx={{
+							display: 'flex',
+							alignItems: 'center',
+							flexWrap: 'wrap',
+							gap: 1,
+							px: { xs: 1, sm: 2 },
+							py: 1,
+							borderBottom: 1,
+							borderColor: 'divider',
+						}}
+					>
+						<ToggleButtonGroup
+							exclusive
+							size="small"
+							color="primary"
+							value={editMode ? 'plan' : 'view'}
+							onChange={(_e, v: 'plan' | 'view' | null) => v && setEditMode(v === 'plan')}
+							aria-label="Map mode"
 						>
-							Clear
-						</Button>
-						<FormGroup>
+							<ToggleButton value="view" sx={{ px: 1.5, gap: 0.75, textTransform: 'none' }}>
+								<IconMap fontSize="small" /> View
+							</ToggleButton>
+							<ToggleButton value="plan" sx={{ px: 1.5, gap: 0.75, textTransform: 'none' }}>
+								<IconRoute fontSize="small" /> Plan route
+							</ToggleButton>
+						</ToggleButtonGroup>
+						{editMode && (
+							<Select
+								size="small"
+								value={routingMode}
+								onChange={(e) => setRoutingMode(e.target.value as 'roads' | 'popular')}
+								inputProps={{ 'aria-label': 'Routing mode' }}
+								sx={{
+									minWidth: 190,
+									order: { xs: 10, sm: 0 },
+									flex: { xs: 1, sm: 'none' },
+									'& .MuiSelect-select': { py: '6.5px' },
+								}}
+							>
+								<MenuItem value="roads">Follow roads</MenuItem>
+								<MenuItem value="popular">Prefer my usual roads</MenuItem>
+							</Select>
+						)}
+						{editMode && (
 							<FormControlLabel
 								control={
-									<RouteSwitch
-										name="edit"
-										size="medium"
-										checked={editMode}
-										onChange={(e) => handleEditModeChange(e.target.checked)}
+									<Switch
+										size="small"
+										checked={avoidUnpaved}
+										onChange={(e) => handleAvoidUnpavedChange(e.target.checked)}
 									/>
 								}
-								label="Edit"
-								sx={{ ml: 0.5, textTransform: 'uppercase' }}
+								label="Avoid gravel"
+								slotProps={{ typography: { variant: 'body2' } }}
+								sx={{ ml: 0, mr: 0, order: { xs: 11, sm: 0 }, whiteSpace: 'nowrap' }}
 							/>
-						</FormGroup>
-						<FormControl size="small" disabled={!editMode} sx={{ minWidth: 180 }}>
-							<InputLabel id="routing-mode-label">Routing</InputLabel>
-							<Select
-								labelId="routing-mode-label"
-								value={routingMode}
-								label="Routing"
-								onChange={(e) => setRoutingMode(e.target.value as 'roads' | 'popular')}
-							>
-								<MenuItem value="roads">Follow Roads</MenuItem>
-								<MenuItem value="popular">Follow Popular Routes</MenuItem>
-							</Select>
-						</FormControl>
-						<FormControlLabel
-							disabled={!editMode}
-							control={
-								<Switch
-									checked={avoidUnpaved}
-									onChange={(e) => handleAvoidUnpavedChange(e.target.checked)}
-								/>
-							}
-							label="Avoid gravel"
-							sx={{ ml: 0, mr: 0, '@media (pointer: coarse)': { minHeight: 44 } }}
-						/>
-						<Button
-							variant="contained"
-							color="success"
-							onClick={saveCurrentRoute}
-							disabled={!hasUnsavedChanges || isSaving}
-							sx={{ '@media (pointer: coarse)': { minHeight: 44 } }}
-						>
-							{isSaving ? <CircularProgress size={20} color="inherit" /> : 'Save Route'}
-						</Button>
+						)}
+						<Box sx={{ flex: 1 }} />
+						<ImportCourse newCourse={newCourse} compact={isNarrow} />
+						<MyLocationButton map={map} setPosition={setHomeCoord} onError={setSnackMsg} />
+						<Tooltip title="Clear map">
+							<span>
+								<IconButton aria-label="Clear map" onClick={handleClearMap} disabled={!course}>
+									<IconClear />
+								</IconButton>
+							</span>
+						</Tooltip>
 					</Box>
-				</Grid>
 
-				{/* ── Courses label: aligns with the sidebar column on desktop ── */}
-				<Grid item xs={12} md={4} sx={{ minWidth: 0, display: 'flex', alignItems: 'flex-end' }}>
-					<Typography variant="h6" color="primary.main" sx={{ fontWeight: 700 }}>
-						Courses
-					</Typography>
-				</Grid>
-
-				{/* ── Map: appears first on mobile via order ── */}
-				<Grid item xs={12} md={8} sx={{ order: { xs: -1, md: 0 } }}>
-					<Box sx={mapContainerSx}>
+					<Box
+						sx={{ position: 'relative', flex: { md: 1 }, height: { xs: '60vh', md: 'auto' }, minHeight: 0 }}
+					>
 						<DynamicMap
 							center={homeCoord}
-							width={'100%'}
-							height={mapHeight}
+							width="100%"
+							height="100%"
 							setMap={setMap}
 							ariaLabel="Route planner map"
+							scrollWheelZoom
 						>
 							<DynamicMapMarker icon={<IconHome />} position={homeCoord}>
 								You are here.
@@ -528,21 +560,129 @@ export default function RoutePlannerPanel({ onCourseChange, onEditModeChange }: 
 							) : null}
 							{course && !editMode ? <DynamicCourse course={course} /> : null}
 						</DynamicMap>
+						{editMode && (
+							<Paper
+								elevation={2}
+								sx={{
+									position: 'absolute',
+									left: '50%',
+									bottom: 16,
+									transform: 'translateX(-50%)',
+									zIndex: 1000, // above Leaflet panes
+									px: 2,
+									py: 0.75,
+									pointerEvents: 'none',
+									width: { xs: 'calc(100% - 32px)', sm: 'auto' },
+									borderRadius: { xs: 2, sm: 999 },
+								}}
+							>
+								<Typography
+									variant="body2"
+									color="text.secondary"
+									sx={{ textAlign: 'center', whiteSpace: { xs: 'normal', sm: 'nowrap' } }}
+								>
+									Click the map to add waypoints · drag to move · click a waypoint to remove it
+								</Typography>
+							</Paper>
+						)}
 					</Box>
-				</Grid>
+				</Box>
 
-				{/* ── Sidebar: course list + elevation ── */}
-				<Grid item xs={12} md={4} sx={{ minWidth: 0, order: { xs: 0, md: 0 } }}>
-					<CourseList
-						height={'clamp(160px, 30vh, 300px)'}
-						changeId={changeCount}
-						onSelectCourse={selectCourse}
-					/>
-					<Paper elevation={0} sx={{ height: 256, mt: 1 }}>
-						<DynamicEle course={course} showMarker={handleShowMarker} moveMarker={setMarkerCoord} />
-					</Paper>
-				</Grid>
-			</Grid>
+				{/* ── Sidebar: course details, figures, elevation, saved courses ── */}
+				<Box
+					component="aside"
+					aria-label="Course details"
+					sx={{
+						display: 'flex',
+						flexDirection: 'column',
+						minHeight: 0,
+						overflowY: { md: 'auto' },
+						borderLeft: { md: 1 },
+						borderTop: { xs: 1, md: 0 },
+						borderColor: 'divider',
+					}}
+				>
+					<Box sx={{ p: 2 }}>
+						<TextField
+							value={courseName}
+							onChange={(e) => setCourseName(e.target.value)}
+							size="small"
+							label="Course name"
+							inputProps={{ maxLength: 200 }}
+							fullWidth
+						/>
+						<Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.5 }}>
+							<Typography
+								variant="body2"
+								sx={{ flex: 1, color: hasUnsavedChanges ? 'warning.dark' : 'text.secondary' }}
+								aria-live="polite"
+							>
+								{saveStatus}
+							</Typography>
+							<Button
+								variant="contained"
+								onClick={saveCurrentRoute}
+								disabled={!hasUnsavedChanges || isSaving}
+								sx={{ minWidth: 96, '@media (pointer: coarse)': { minHeight: 44 } }}
+							>
+								{isSaving ? <CircularProgress size={20} color="inherit" /> : 'Save'}
+							</Button>
+						</Box>
+					</Box>
+
+					<Divider />
+					<Box sx={{ p: 2 }}>
+						<SectionLabel>Route</SectionLabel>
+						<Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 2 }}>
+							<Stat
+								value={hasTrack ? smartDistanceUnitFormat(unitDistance, distanceM) : '–'}
+								label="Distance"
+							/>
+							<Stat value={hasTrack ? `${Math.round(climbM)} m` : '–'} label="Elevation gain" />
+							{hasTrack && extraStats?.map((s) => <Stat key={s.label} value={s.value} label={s.label} />)}
+						</Box>
+						{hasTrack && statsNote && (
+							<Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1.5 }}>
+								{statsNote}
+							</Typography>
+						)}
+					</Box>
+
+					<Divider />
+					<Box sx={{ p: 2 }}>
+						<SectionLabel>Elevation</SectionLabel>
+						{hasTrack ? (
+							<DynamicEle
+								course={course}
+								showMarker={handleShowMarker}
+								moveMarker={setMarkerCoord}
+								height={170}
+							/>
+						) : (
+							<Typography variant="body2" color="text.secondary">
+								Plan a route or open a saved course to see its elevation profile.
+							</Typography>
+						)}
+					</Box>
+
+					<Divider />
+					<Box
+						sx={{
+							p: 2,
+							pb: 1,
+							display: 'flex',
+							flexDirection: 'column',
+							flex: { md: 1 },
+							minHeight: { xs: 0, md: 200 },
+						}}
+					>
+						<SectionLabel>Saved courses</SectionLabel>
+						<Box sx={{ flex: { md: 1 }, minHeight: 0, height: { xs: 280, md: 'auto' }, mx: -2 }}>
+							<CourseList height="100%" changeId={changeCount} onSelectCourse={selectCourse} />
+						</Box>
+					</Box>
+				</Box>
+			</Box>
 			<Snackbar
 				open={snackMsg !== null}
 				autoHideDuration={6000}

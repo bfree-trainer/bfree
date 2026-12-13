@@ -51,6 +51,7 @@ const OpenStreetMap = ({
 	height,
 	setMap,
 	ariaLabel,
+	scrollWheelZoom = false,
 }: {
 	children?: ReactNode;
 	center: number[];
@@ -58,23 +59,31 @@ const OpenStreetMap = ({
 	height: string;
 	setMap: any;
 	ariaLabel?: string;
+	/**
+	 * Zoom with the mouse wheel / two-finger scroll.  Off by default so maps
+	 * embedded in scrolling pages don't trap the page scroll; turn it on for
+	 * full-screen map views.
+	 */
+	scrollWheelZoom?: boolean;
 }) => {
 	return (
-		<Box role="region" aria-label={ariaLabel || 'Map'} sx={{ isolation: 'isolate' }}>
+		<Box role="region" aria-label={ariaLabel || 'Map'} sx={{ isolation: 'isolate', width, height }}>
 			<MapContainer
 				style={{
-					width,
-					height,
+					width: '100%',
+					height: '100%',
 					touchAction: 'none',
 				}}
 				// @ts-expect-error
 				center={center}
 				zoom={13}
-				scrollWheelZoom={false}
+				scrollWheelZoom={scrollWheelZoom}
+				wheelPxPerZoomLevel={120}
 				touchZoom={true}
 				ref={setMap}
 			>
-				<PinchZoomHandler />
+				{/* Leaflet's own wheel handler already covers trackpad pinch (ctrl+wheel). */}
+				{!scrollWheelZoom && <PinchZoomHandler />}
 				<TileLayer
 					// @ts-expect-error
 					attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'

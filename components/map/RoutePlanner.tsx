@@ -359,6 +359,31 @@ function MapCursorCrosshair() {
 	return null;
 }
 
+/**
+ * Whether a map click really landed on the map itself.  Clicks on a popup
+ * button (e.g. "Delete waypoint"), a marker or a map control must not add a
+ * waypoint.  The target may also already be gone from the page: deleting a
+ * waypoint re-renders and removes its marker and popup while the click is
+ * still bubbling up to the map.
+ */
+function isPlainMapClick(e: L.LeafletMouseEvent): boolean {
+	const target = e.originalEvent?.target;
+	if (!(target instanceof Element)) return true;
+	if (!target.isConnected) return false;
+	return !target.closest('.leaflet-popup, .leaflet-marker-icon, .leaflet-control, button, a, input');
+}
+
+/** Stable React keys for waypoint markers, so a marker keeps its popup when others are removed. */
+function waypointKeys(waypoints: Coord[]): string[] {
+	const seen = new Map<string, number>();
+	return waypoints.map(({ lat, lon }) => {
+		const base = `${lat},${lon}`;
+		const n = seen.get(base) ?? 0;
+		seen.set(base, n + 1);
+		return n === 0 ? base : `${base}#${n}`;
+	});
+}
+
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
@@ -710,8 +735,9 @@ export default function RoutePlanner({
 		return () => document.removeEventListener('keydown', onKeyDown);
 	}, []);
 
-	useMapEvents({
+	const map = useMapEvents({
 		click: async (e) => {
+			if (!isPlainMapClick(e)) return;
 			// Use stateRef to avoid stale-closure issues in async handlers.
 			const { isRouting, waypoints } = stateRef.current;
 			if (isRouting) return;
@@ -742,6 +768,7 @@ export default function RoutePlanner({
 	// Each segment[i>0] already excludes its preceding waypoint, so .flat()
 	// produces the complete path without duplicating boundary coordinates.
 	const routedPath: [number, number][] = state.segments.flat().map(({ lat, lon }) => [lat, lon]);
+	const markerKeys = waypointKeys(state.waypoints);
 
 	return (
 		<>
@@ -774,7 +801,7 @@ export default function RoutePlanner({
 					},
 				};
 				return (
-					<Marker key={i} {...markerProps}>
+					<Marker key={markerKeys[i]} {...markerProps}>
 						<Tooltip>{label}</Tooltip>
 						<Popup>
 							<div style={{ textAlign: 'center', minWidth: 100 }}>
@@ -782,7 +809,11 @@ export default function RoutePlanner({
 								{/* red.A400 (#ff1744) — matches the project's error accent token */}
 								<button
 									type="button"
-									onClick={() => handleDeleteWaypoint(i)}
+									onClick={(e) => {
+										e.stopPropagation();
+										map.closePopup();
+										handleDeleteWaypoint(i);
+									}}
 									style={{
 										background: '#ff1744',
 										color: '#fff',
