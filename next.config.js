@@ -13,10 +13,15 @@ module.exports = {
 		// URL of a JSON file listing available virtual ride video clips.
 		// Each entry should conform to the VideoClip type in lib/virtual_video.ts.
 		NEXT_PUBLIC_VIRTUAL_VIDEOS_URL: process.env.NEXT_PUBLIC_VIRTUAL_VIDEOS_URL || '',
-		// Route planning runs locally in the browser on OpenStreetMap data
-		// fetched from this Overpass API endpoint (and cached in IndexedDB).
-		// Point it to your own Overpass instance for heavy use.
-		NEXT_PUBLIC_OVERPASS_URL: process.env.NEXT_PUBLIC_OVERPASS_URL || 'https://overpass-api.de/api/interpreter',
+		// Route planning runs locally in the browser on OpenStreetMap road data
+		// from OpenMapTiles-schema vector tiles (zoom 14), cached in IndexedDB.
+		// TileJSON URL or a {z}/{x}/{y} tile URL template. Defaults to
+		// OpenFreeMap; point it to a self-hosted copy to drop that dependency.
+		NEXT_PUBLIC_ROUTING_TILES_URL:
+			process.env.NEXT_PUBLIC_ROUTING_TILES_URL || 'https://tiles.openfreemap.org/planet',
+		// Optional: use an Overpass API server for road data instead of vector
+		// tiles (full OSM tags, but needs a server that accepts the traffic).
+		NEXT_PUBLIC_OVERPASS_URL: process.env.NEXT_PUBLIC_OVERPASS_URL || '',
 		// Optional: base URL of a self-hosted OSRM route service with the
 		// bicycle profile (e.g. https://osrm.example.org/route/v1). When set,
 		// it is used instead of the local router.

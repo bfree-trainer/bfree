@@ -38,7 +38,9 @@ function routeLocally(waypoints: Coord[]): Promise<Coord[]> {
 	const req: RouteRequest = {
 		id,
 		waypoints: waypoints.map(({ lat, lon }) => ({ lat, lon })),
-		overpassUrl: process.env.NEXT_PUBLIC_OVERPASS_URL,
+		source: process.env.NEXT_PUBLIC_OVERPASS_URL
+			? { type: 'overpass', url: process.env.NEXT_PUBLIC_OVERPASS_URL }
+			: { type: 'vector', url: process.env.NEXT_PUBLIC_ROUTING_TILES_URL },
 	};
 	return new Promise((resolve, reject) => {
 		pending.set(id, { resolve, reject });
@@ -50,7 +52,9 @@ function routeLocally(waypoints: Coord[]): Promise<Coord[]> {
  * Get a bicycle route through two or more waypoints.
  *
  * By default the route is computed in the browser, in a Web Worker, on
- * OpenStreetMap data downloaded for the area around the route.  If
+ * OpenStreetMap road data from vector tiles downloaded for the area around
+ * the route (NEXT_PUBLIC_ROUTING_TILES_URL), or from an Overpass server if
+ * NEXT_PUBLIC_OVERPASS_URL is set.  If
  * NEXT_PUBLIC_OSRM_BASE_URL is set, a self-hosted OSRM server is used instead.
  *
  * @returns Route coordinates, including all intermediate points.
