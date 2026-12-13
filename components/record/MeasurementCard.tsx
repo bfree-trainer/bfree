@@ -10,10 +10,10 @@ import { Measurement, CscMeasurements, HrmMeasurements, useMeasurementByType } f
 import { useState, useEffect, useMemo } from 'react';
 import { UnitConv, speedUnitConv } from 'lib/units';
 import { useGlobalState } from 'lib/global';
-import { metricColors } from 'lib/tokens';
+import { metricColors, metricAccentColors } from 'lib/tokens';
 import Box from '@mui/material/Box';
 import { visuallyHidden } from '@mui/utils';
-import RecordCard, { recordFont } from 'components/record/RecordCard';
+import RecordCard, { recordFont, recordInlineLabelSx, recordNumberSx } from 'components/record/RecordCard';
 
 type DisplayValue = {
 	value: number;
@@ -23,7 +23,7 @@ type DisplayValue = {
 type ContentSpec = {
 	title: string;
 	icon: React.ElementType;
-	ribbonColor?: string;
+	iconColor: string;
 	fn: (m: any) => DisplayValue;
 	digits: number;
 };
@@ -33,20 +33,21 @@ function getContentByType(speedUnit: UnitConv[''], type: Measurement): ContentSp
 		cycling_cadence: {
 			title: 'Cadence',
 			icon: IconCadence,
+			iconColor: metricAccentColors.cadence,
 			fn: (m: CscMeasurements) => ({ value: m ? m.cadence : NaN, unit: 'RPM' }),
 			digits: 0,
 		},
 		cycling_power: {
 			title: 'Power',
 			icon: IconPower,
-			ribbonColor: metricColors.power,
+			iconColor: metricAccentColors.power,
 			fn: (m: any) => ({ value: m ? m.power : NaN, unit: 'W' }),
 			digits: 0,
 		},
 		cycling_speed: {
 			title: 'Speed',
 			icon: IconSpeed,
-			ribbonColor: metricColors.speed,
+			iconColor: metricAccentColors.speed,
 			fn: (m: CscMeasurements) => ({
 				value: m && m.speed ? speedUnit.convTo(m.speed) : NaN,
 				unit: speedUnit.name,
@@ -56,9 +57,10 @@ function getContentByType(speedUnit: UnitConv[''], type: Measurement): ContentSp
 		heart_rate: {
 			title: 'Heart Rate',
 			icon: IconHeart,
-			ribbonColor: metricColors.heartRate,
+			iconColor: metricAccentColors.heartRate,
 			fn: (m: HrmMeasurements) => ({ value: m ? m.heartRate : NaN, unit: 'BPM' }),
-			digits: 1,
+			// Heart rate is a whole number of beats per minute.
+			digits: 0,
 		},
 	};
 
@@ -70,10 +72,7 @@ export default function MeasurementCard({ type }: { type: Measurement }) {
 	const maxHr = useGlobalState('rider')[0].heartRate.max; // TODO Avoid having this for every meas
 	const [lapReset] = useGlobalState('lapResetsAgg');
 	const [lapTime] = useGlobalState('elapsedLapTime');
-	const { title, icon, ribbonColor, fn, digits } = useMemo(
-		() => getContentByType(speedUnit, type),
-		[speedUnit, type]
-	);
+	const { title, icon, iconColor, fn, digits } = useMemo(() => getContentByType(speedUnit, type), [speedUnit, type]);
 	const m = useMeasurementByType(type);
 	const { value, unit } = fn(m);
 	const [{ avg, max }, setAgg] = useState({ avg: 0, max: NaN, n: 0 });
@@ -112,13 +111,15 @@ export default function MeasurementCard({ type }: { type: Measurement }) {
 		});
 	}, [fn, m, lapReset && lapTime == 0, setAgg]);
 
-	const fmt = (v: number) => (Number.isNaN(v) ? '--' : v.toFixed(digits));
+	const hasValue = (v: number) => !Number.isNaN(v) && v !== Infinity;
+	// An en dash in a muted colour reads as "no reading" without shouting.
+	const fmt = (v: number) => (hasValue(v) ? v.toFixed(digits) : '\u2013');
 
 	return (
 		<RecordCard
 			title={title}
 			icon={icon}
-			ribbonColor={ribbonColor}
+			iconColor={iconColor}
 			cardSx={
 				type === 'heart_rate' && value > maxHr // TODO Could be more generic
 					? {
@@ -136,7 +137,7 @@ export default function MeasurementCard({ type }: { type: Measurement }) {
 					: undefined
 			}
 		>
-			<Box component="dl" sx={{ m: 0, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15 }}>
+			<Box component="dl" sx={{ m: 0 }}>
 				<div>
 					<Box component="dt" sx={visuallyHidden}>
 						Current
@@ -144,15 +145,25 @@ export default function MeasurementCard({ type }: { type: Measurement }) {
 					<Box
 						component="dd"
 						sx={{
+							...recordNumberSx,
 							m: 0,
 							fontSize: recordFont.hero,
-							fontWeight: 700,
-							whiteSpace: 'nowrap',
-							overflow: 'hidden',
+							// No reading: a light-weight muted dash instead of a heavy bar.
+							color: hasValue(value) ? 'text.primary' : 'text.disabled',
+							fontWeight: hasValue(value) ? 700 : 300,
 						}}
 					>
 						{fmt(value)}
-						<Box component="span" sx={{ fontSize: '0.4em', fontWeight: 500, ml: '0.25em' }}>
+						<Box
+							component="span"
+							sx={{
+								fontSize: '0.36em',
+								fontWeight: 600,
+								letterSpacing: 0,
+								ml: '0.3em',
+								color: 'text.secondary',
+							}}
+						>
 							{unit}
 						</Box>
 					</Box>
@@ -160,21 +171,24 @@ export default function MeasurementCard({ type }: { type: Measurement }) {
 				<Box
 					sx={{
 						display: 'flex',
-						gap: '1em',
+						gap: '1.25em',
+						mt: '0.35em',
 						fontSize: recordFont.small,
+						fontVariantNumeric: 'tabular-nums',
 						whiteSpace: 'nowrap',
-						'& dt': { color: 'text.secondary', mr: '0.35em' },
-						'& dd': { m: 0, fontWeight: 500 },
+						'& > div': { display: 'flex', alignItems: 'baseline', gap: '0.4em' },
+						'& dt': recordInlineLabelSx,
+						'& dd': { m: 0, fontWeight: 600 },
 					}}
 				>
-					<Box sx={{ display: 'flex' }}>
+					<div>
 						<dt>Avg</dt>
 						<dd>{avg.toFixed(digits)}</dd>
-					</Box>
-					<Box sx={{ display: 'flex' }}>
+					</div>
+					<div>
 						<dt>Max</dt>
 						<dd>{fmt(max)}</dd>
-					</Box>
+					</div>
 				</Box>
 			</Box>
 		</RecordCard>

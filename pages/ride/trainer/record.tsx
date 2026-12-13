@@ -15,7 +15,9 @@ import MyHead from 'components/MyHead';
 import PauseModal from 'components/record/PauseModal';
 import ResistanceControl, { Resistance } from 'components/record/ResistanceControl';
 import Ride from 'components/record/Ride';
-import { RecordDashboard, RecordCardRow } from 'components/record/RecordCard';
+import RecordCard, { RecordDashboard, RecordCardRow } from 'components/record/RecordCard';
+import IconShowChart from '@mui/icons-material/ShowChart';
+import { metricColors } from 'lib/tokens';
 import Stopwatch from 'components/record/Stopwatch';
 import WorkoutController from 'components/record/WorkoutController';
 import YouTubeSidePane from 'components/record/YouTubeSidePane';
@@ -63,10 +65,48 @@ const StyledContainer = styled(Container)(({ theme }) => ({
 
 type RideType = 'free' | 'workout' | 'map' | 'virtual';
 
+const graphLegend = [
+	{ label: 'HR', color: metricColors.heartRate },
+	{ label: 'Power', color: metricColors.power },
+	{ label: 'Speed', color: metricColors.speed },
+];
+
 function DataGraphCard() {
 	const [logger] = useGlobalState('currentActivityLog');
 
-	return <DataGraph logger={logger} type="lap" fill />;
+	return (
+		<RecordCard
+			title="Current lap"
+			icon={IconShowChart}
+			iconColor="primary.main"
+			titleAside={
+				<Box
+					component="ul"
+					aria-label="Graph legend"
+					sx={{
+						display: 'flex',
+						gap: 1.5,
+						m: 0,
+						p: 0,
+						listStyle: 'none',
+						fontSize: '0.75rem',
+						fontWeight: 500,
+						color: 'text.secondary',
+					}}
+				>
+					{graphLegend.map(({ label, color }) => (
+						<Box component="li" key={label} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+							<Box aria-hidden sx={{ width: 10, height: 3, borderRadius: 2, bgcolor: color }} />
+							{label}
+						</Box>
+					))}
+				</Box>
+			}
+			bodySx={{ justifyContent: 'stretch' }}
+		>
+			<DataGraph logger={logger} type="lap" fill />
+		</RecordCard>
+	);
 }
 
 function FreeRideDashboard() {
@@ -525,7 +565,7 @@ export default function RideRecord() {
 		return <DefaultErrorPage statusCode={400} />;
 	} else {
 		return (
-			<StyledContainer maxWidth="md">
+			<StyledContainer maxWidth="lg">
 				<MyHead title={title} />
 				<Dashboard setMeta={setMeta} doSplit={doSplit} endRide={endRide} />
 				<FlightRecorder startTime={rideStartTime} activityType={getActivityType(rideType)} />
