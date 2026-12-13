@@ -12,7 +12,7 @@ import SensorValue from 'components/SensorValue';
 import { useGlobalState } from 'lib/global';
 import { modalBorder } from 'lib/tokens';
 import { speedUnitConv } from 'lib/units';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const PREFIX = 'TrainerControl';
 const classes = {
@@ -164,7 +164,14 @@ export function TrainerCalibrationModal({ open, onClose }) {
 	const [targetSpeed, setTargetSpeed] = useState('');
 	const [speedCond, setSpeedCond] = useState<number>(0);
 	const [tempCond, setTempCond] = useState<number>(0);
-	const [calResult, setCalResult] = useState<'PENDING' | 'PASSED' | 'FAILED'>('PENDING');
+	const [calResult, _setCalResult] = useState<'PENDING' | 'PASSED' | 'FAILED'>('PENDING');
+	// The effect cleanup below runs long after the render it was created in, so
+	// it needs the current result, not the one captured when the modal opened.
+	const calResultRef = useRef(calResult);
+	const setCalResult = (v: typeof calResult) => {
+		calResultRef.current = v;
+		_setCalResult(v);
+	};
 
 	const handleClose = () => {
 		onClose();
@@ -186,6 +193,7 @@ export function TrainerCalibrationModal({ open, onClose }) {
 	useEffect(
 		() => {
 			let tim: ReturnType<typeof setTimeout>;
+			let cancelled = false;
 			const statusListener = (data) => {
 				if (data.targetSpeed) {
 					if (data.targetSpeed == -1) {
@@ -210,6 +218,7 @@ export function TrainerCalibrationModal({ open, onClose }) {
 				const cal = async () => {
 					//await smartTrainerControl.sendCalibrationReset();
 					await smartTrainerControl.sendCalibrationReq();
+					if (cancelled) return;
 
 					// Calibration response page
 					smartTrainerControl.addPageListener(1, statusListener);
@@ -222,19 +231,23 @@ export function TrainerCalibrationModal({ open, onClose }) {
 						smartTrainerControl.sendCalibrationCancel().catch(console.error);
 					}, 30000); // TODO const for this
 				};
-				cal().catch(console.error);
+				cal().catch((err) => {
+					console.error(err);
+					setCalResult('FAILED');
+				});
 			}
 
 			return () => {
-				if (smartTrainerControl) {
+				cancelled = true;
+				if (open && smartTrainerControl) {
 					if (tim) {
 						clearTimeout(tim);
-						if (calResult === 'PENDING') {
-							smartTrainerControl.sendCalibrationCancel().catch(console.error);
-						}
-						smartTrainerControl.removePageListener(1, statusListener);
-						smartTrainerControl.removePageListener(2, statusListener);
 					}
+					if (calResultRef.current === 'PENDING') {
+						smartTrainerControl.sendCalibrationCancel().catch(console.error);
+					}
+					smartTrainerControl.removePageListener(1, statusListener);
+					smartTrainerControl.removePageListener(2, statusListener);
 					tim = null;
 				}
 			};
