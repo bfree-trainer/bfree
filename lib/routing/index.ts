@@ -4,6 +4,7 @@
 
 import type { Coord } from '../gpx_parser';
 import { getOsrmRoute } from './osrm';
+import type { RouteOptions } from './profile';
 import type { RouteRequest, RouteResponse } from './worker';
 
 let worker: Worker | null = null;
@@ -33,7 +34,7 @@ function getWorker(): Worker {
 	return worker;
 }
 
-function routeLocally(waypoints: Coord[]): Promise<Coord[]> {
+function routeLocally(waypoints: Coord[], options: RouteOptions): Promise<Coord[]> {
 	const id = nextId++;
 	const req: RouteRequest = {
 		id,
@@ -41,6 +42,7 @@ function routeLocally(waypoints: Coord[]): Promise<Coord[]> {
 		source: process.env.NEXT_PUBLIC_OVERPASS_URL
 			? { type: 'overpass', url: process.env.NEXT_PUBLIC_OVERPASS_URL }
 			: { type: 'vector', url: process.env.NEXT_PUBLIC_ROUTING_TILES_URL },
+		options,
 	};
 	return new Promise((resolve, reject) => {
 		pending.set(id, { resolve, reject });
@@ -57,11 +59,15 @@ function routeLocally(waypoints: Coord[]): Promise<Coord[]> {
  * NEXT_PUBLIC_OVERPASS_URL is set.  If
  * NEXT_PUBLIC_OSRM_BASE_URL is set, a self-hosted OSRM server is used instead.
  *
+ * `options` only apply to the local router; OSRM uses its own profile.
+ *
  * @returns Route coordinates, including all intermediate points.
  * @throws Error if no route can be found or map data can't be loaded.
  */
-export async function getRoute(waypoints: Coord[]): Promise<Coord[]> {
+export type { RouteOptions };
+
+export async function getRoute(waypoints: Coord[], options: RouteOptions = {}): Promise<Coord[]> {
 	if (waypoints.length < 2) return waypoints;
 	const osrm = process.env.NEXT_PUBLIC_OSRM_BASE_URL;
-	return osrm ? getOsrmRoute(osrm, waypoints) : routeLocally(waypoints);
+	return osrm ? getOsrmRoute(osrm, waypoints) : routeLocally(waypoints, options);
 }
