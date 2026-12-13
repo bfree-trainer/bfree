@@ -1,0 +1,400 @@
+// SPDX-FileCopyrightText: Olli Vanhoja <olli.vanhoja@gmail.com>
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import type { Coord } from '../gpx_parser';
+import { MAX_SPEED_MS, MIN_FACTOR, type WayTags, wayProfile } from './profile';
+
+/** A way as delivered by the OSM loader: node ids plus the tags we care about. */
+export type OsmWay = { id: number; nodes: number[]; tags: WayTags };
+/** Flat node list: `[id0, lat0, lon0, id1, lat1, lon1, …]`. */
+export type OsmChunk = { nodes: number[]; ways: OsmWay[] };
+
+const EARTH_R = 6371e3;
+const DEG = Math.PI / 180;
+
+/** Great-circle distance in metres. */
+export function distM(lat1: number, lon1: number, lat2: number, lon2: number): number {
+	const dLat = (lat2 - lat1) * DEG;
+	const dLon = (lon2 - lon1) * DEG;
+	const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * DEG) * Math.cos(lat2 * DEG) * Math.sin(dLon / 2) ** 2;
+	return 2 * EARTH_R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/** Grid cell size of the snapping index, degrees (≈ 220 m north-south). */
+const SNAP_CELL = 0.002;
+/** Waypoints farther than this from any routable way are rejected. */
+const MAX_SNAP_DIST_M = 1000;
+/**
+ * Prefer snapping to parts of the network with at least this many nodes, so a
+ * click next to an isolated courtyard footway or private driveway lands on the
+ * street instead.
+ */
+const MIN_COMPONENT_NODES = 50;
+
+/** Binary min-heap keyed by a number, holding node indexes. */
+class MinHeap {
+	private keys: number[] = [];
+	private vals: number[] = [];
+
+	get size() {
+		return this.keys.length;
+	}
+
+	peekKey(): number {
+		return this.keys[0];
+	}
+
+	push(key: number, val: number) {
+		const k = this.keys;
+		const v = this.vals;
+		let i = k.length;
+		k.push(key);
+		v.push(val);
+		while (i > 0) {
+			const p = (i - 1) >> 1;
+			if (k[p] <= key) break;
+			k[i] = k[p];
+			v[i] = v[p];
+			i = p;
+		}
+		k[i] = key;
+		v[i] = val;
+	}
+
+	pop(): number {
+		const k = this.keys;
+		const v = this.vals;
+		const top = v[0];
+		const lastK = k.pop();
+		const lastV = v.pop();
+		const n = k.length;
+		if (n > 0) {
+			let i = 0;
+			for (;;) {
+				const l = 2 * i + 1;
+				if (l >= n) break;
+				const r = l + 1;
+				const c = r < n && k[r] < k[l] ? r : l;
+				if (k[c] >= lastK) break;
+				k[i] = k[c];
+				v[i] = v[c];
+				i = c;
+			}
+			k[i] = lastK;
+			v[i] = lastV;
+		}
+		return top;
+	}
+}
+
+/** Where a waypoint lands on the network: a point on segment a→b at fraction t. */
+type Snap = {
+	seg: number;
+	t: number;
+	lat: number;
+	lon: number;
+};
+
+/**
+ * Incrementally built bicycle routing graph.
+ *
+ * Chunks of OSM data (e.g. map tiles) can be added in any order and may
+ * overlap: ways are de-duplicated by id and share nodes by id, so the
+ * topology stitches together across chunk borders automatically.
+ */
+export class RoutingGraph {
+	private nodeIndex = new Map<number, number>();
+	private lat: number[] = [];
+	private lon: number[] = [];
+	/** Per node: outgoing directed edges as indexes into the edge arrays. */
+	private adj: number[][] = [];
+	/** Union-find over nodes (undirected connectivity) with component sizes. */
+	private ufParent: number[] = [];
+	private ufSize: number[] = [];
+
+	private edgeTo: number[] = [];
+	private edgeCost: number[] = [];
+
+	/** Undirected segments for snapping; each references its directed edges (or -1). */
+	private segA: number[] = [];
+	private segB: number[] = [];
+	private segFwd: number[] = [];
+	private segBwd: number[] = [];
+	private snapGrid = new Map<string, number[]>();
+
+	private seenWays = new Set<number>();
+	/** Coordinates of nodes that we've seen but no way has referenced yet. */
+	private pendingCoords = new Map<number, [number, number]>();
+
+	get nodeCount() {
+		return this.lat.length;
+	}
+
+	get segmentCount() {
+		return this.segA.length;
+	}
+
+	addChunk(chunk: OsmChunk) {
+		const n = chunk.nodes;
+		for (let i = 0; i < n.length; i += 3) {
+			if (!this.nodeIndex.has(n[i])) this.pendingCoords.set(n[i], [n[i + 1], n[i + 2]]);
+		}
+
+		for (const way of chunk.ways) {
+			if (this.seenWays.has(way.id)) continue;
+			const profile = wayProfile(way.tags);
+			if (!profile) continue;
+			const idx = way.nodes.map((id) => this.node(id));
+			if (idx.some((i) => i < 0)) continue; // incomplete way; a later chunk will have it
+			this.seenWays.add(way.id);
+			for (let i = 0; i + 1 < idx.length; i++) {
+				this.addSegment(idx[i], idx[i + 1], profile.forward, profile.backward);
+			}
+		}
+		this.pendingCoords.clear();
+	}
+
+	private node(osmId: number): number {
+		let i = this.nodeIndex.get(osmId);
+		if (i !== undefined) return i;
+		const c = this.pendingCoords.get(osmId);
+		if (!c) return -1;
+		i = this.lat.length;
+		this.nodeIndex.set(osmId, i);
+		this.lat.push(c[0]);
+		this.lon.push(c[1]);
+		this.adj.push([]);
+		this.ufParent.push(i);
+		this.ufSize.push(1);
+		return i;
+	}
+
+	private find(i: number): number {
+		const p = this.ufParent;
+		while (p[i] !== i) {
+			p[i] = p[p[i]];
+			i = p[i];
+		}
+		return i;
+	}
+
+	private union(a: number, b: number) {
+		let ra = this.find(a);
+		let rb = this.find(b);
+		if (ra === rb) return;
+		if (this.ufSize[ra] < this.ufSize[rb]) [ra, rb] = [rb, ra];
+		this.ufParent[rb] = ra;
+		this.ufSize[ra] += this.ufSize[rb];
+	}
+
+	private componentSize(node: number): number {
+		return this.ufSize[this.find(node)];
+	}
+
+	private addEdge(from: number, to: number, cost: number): number {
+		const e = this.edgeTo.length;
+		this.edgeTo.push(to);
+		this.edgeCost.push(cost);
+		this.adj[from].push(e);
+		return e;
+	}
+
+	private addSegment(a: number, b: number, fwdPerM: number, bwdPerM: number) {
+		if (a === b) return;
+		const len = distM(this.lat[a], this.lon[a], this.lat[b], this.lon[b]);
+		this.union(a, b);
+		const fwd = fwdPerM > 0 ? this.addEdge(a, b, len * fwdPerM) : -1;
+		const bwd = bwdPerM > 0 ? this.addEdge(b, a, len * bwdPerM) : -1;
+
+		const s = this.segA.length;
+		this.segA.push(a);
+		this.segB.push(b);
+		this.segFwd.push(fwd);
+		this.segBwd.push(bwd);
+
+		// Register the segment in every grid cell its bounding box touches.
+		const x0 = Math.floor(Math.min(this.lon[a], this.lon[b]) / SNAP_CELL);
+		const x1 = Math.floor(Math.max(this.lon[a], this.lon[b]) / SNAP_CELL);
+		const y0 = Math.floor(Math.min(this.lat[a], this.lat[b]) / SNAP_CELL);
+		const y1 = Math.floor(Math.max(this.lat[a], this.lat[b]) / SNAP_CELL);
+		for (let x = x0; x <= x1; x++) {
+			for (let y = y0; y <= y1; y++) {
+				const key = `${x},${y}`;
+				const cell = this.snapGrid.get(key);
+				if (cell) cell.push(s);
+				else this.snapGrid.set(key, [s]);
+			}
+		}
+	}
+
+	/**
+	 * Find the closest point on a routable segment, preferring the connected
+	 * part of the network over small islands.
+	 */
+	private snap(p: Coord): Snap | null {
+		return (
+			this.snapWhere(p, (s) => this.componentSize(this.segA[s]) >= MIN_COMPONENT_NODES) ??
+			this.snapWhere(p, () => true)
+		);
+	}
+
+	private snapWhere(p: Coord, accept: (seg: number) => boolean): Snap | null {
+		const cosLat = Math.cos(p.lat * DEG);
+		const cx = Math.floor(p.lon / SNAP_CELL);
+		const cy = Math.floor(p.lat / SNAP_CELL);
+		const maxRing = Math.ceil(MAX_SNAP_DIST_M / (SNAP_CELL * 111e3 * cosLat)) + 1;
+
+		let best: Snap | null = null;
+		let bestD = Infinity;
+		for (let ring = 0; ring <= maxRing; ring++) {
+			for (let x = cx - ring; x <= cx + ring; x++) {
+				for (let y = cy - ring; y <= cy + ring; y++) {
+					if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== ring) continue;
+					const cell = this.snapGrid.get(`${x},${y}`);
+					if (!cell) continue;
+					for (const s of cell) {
+						if (!accept(s)) continue;
+						const a = this.segA[s];
+						const b = this.segB[s];
+						// Project in a local equirectangular plane (metres-ish).
+						const ax = (this.lon[a] - p.lon) * cosLat;
+						const ay = this.lat[a] - p.lat;
+						const bx = (this.lon[b] - p.lon) * cosLat;
+						const by = this.lat[b] - p.lat;
+						const dx = bx - ax;
+						const dy = by - ay;
+						const l2 = dx * dx + dy * dy;
+						let t = l2 > 0 ? -(ax * dx + ay * dy) / l2 : 0;
+						t = Math.max(0, Math.min(1, t));
+						const px = ax + t * dx;
+						const py = ay + t * dy;
+						const d = px * px + py * py;
+						if (d < bestD) {
+							bestD = d;
+							best = {
+								seg: s,
+								t,
+								lat: this.lat[a] + t * (this.lat[b] - this.lat[a]),
+								lon: this.lon[a] + t * (this.lon[b] - this.lon[a]),
+							};
+						}
+					}
+				}
+			}
+			// After `ring` rings every segment within `ring` cell widths has been
+			// seen, so a hit closer than that can't be beaten.
+			if (best && Math.sqrt(bestD) <= ring * SNAP_CELL * cosLat) break;
+		}
+		if (!best) return null;
+		if (distM(p.lat, p.lon, best.lat, best.lon) > MAX_SNAP_DIST_M) return null;
+		return best;
+	}
+
+	/**
+	 * Cheapest bicycle route between two points.
+	 *
+	 * @returns The route geometry (starting and ending at the snapped points),
+	 *          or `null` if the points aren't connected in the loaded data.
+	 */
+	route(from: Coord, to: Coord): Coord[] | null {
+		const s = this.snap(from);
+		const g = this.snap(to);
+		if (!s || !g) return null;
+
+		const sA = this.segA[s.seg];
+		const sB = this.segB[s.seg];
+		const gA = this.segA[g.seg];
+		const gB = this.segB[g.seg];
+		const fwdCost = (seg: number) => (this.segFwd[seg] >= 0 ? this.edgeCost[this.segFwd[seg]] : -1);
+		const bwdCost = (seg: number) => (this.segBwd[seg] >= 0 ? this.edgeCost[this.segBwd[seg]] : -1);
+
+		// Both points on the same segment, and the direction between them is allowed.
+		let best = Infinity;
+		let direct = false;
+		if (s.seg === g.seg) {
+			const c = g.t >= s.t ? fwdCost(s.seg) : bwdCost(s.seg);
+			if (c >= 0) {
+				best = Math.abs(g.t - s.t) * c;
+				direct = true;
+			}
+		}
+
+		// Goal: reach either end of the goal segment, then ride the rest of it.
+		const goalExtra = new Map<number, number>();
+		const gf = fwdCost(g.seg);
+		const gb = bwdCost(g.seg);
+		if (gf >= 0) goalExtra.set(gA, g.t * gf); // gA → point
+		if (gb >= 0) {
+			const c = (1 - g.t) * gb; // gB → point
+			if (!goalExtra.has(gB) || goalExtra.get(gB) > c) goalExtra.set(gB, c);
+		}
+		if (goalExtra.size === 0) return null;
+
+		const h = (i: number) => (distM(this.lat[i], this.lon[i], g.lat, g.lon) * MIN_FACTOR) / MAX_SPEED_MS;
+
+		const dist = new Map<number, number>();
+		const prev = new Map<number, number>();
+		const heap = new MinHeap();
+		const start = (node: number, cost: number) => {
+			if (cost < (dist.get(node) ?? Infinity)) {
+				dist.set(node, cost);
+				prev.set(node, -1);
+				heap.push(cost + h(node), node);
+			}
+		};
+		const sf = fwdCost(s.seg);
+		const sb = bwdCost(s.seg);
+		if (sf >= 0) start(sB, (1 - s.t) * sf);
+		if (sb >= 0) start(sA, s.t * sb);
+
+		let bestEnd = -1;
+		const closed = new Set<number>();
+		while (heap.size > 0) {
+			if (heap.peekKey() >= best) break;
+			const u = heap.pop();
+			if (closed.has(u)) continue;
+			closed.add(u);
+			const du = dist.get(u);
+
+			const extra = goalExtra.get(u);
+			if (extra !== undefined && du + extra < best) {
+				best = du + extra;
+				bestEnd = u;
+				direct = false;
+			}
+
+			for (const e of this.adj[u]) {
+				const v = this.edgeTo[e];
+				const nd = du + this.edgeCost[e];
+				if (nd < (dist.get(v) ?? Infinity)) {
+					dist.set(v, nd);
+					prev.set(v, u);
+					heap.push(nd + h(v), v);
+				}
+			}
+		}
+
+		if (direct) {
+			return [
+				{ lat: s.lat, lon: s.lon },
+				{ lat: g.lat, lon: g.lon },
+			];
+		}
+		if (bestEnd < 0) return null;
+
+		const path: Coord[] = [];
+		for (let n = bestEnd; n >= 0; n = prev.get(n)) {
+			path.push({ lat: this.lat[n], lon: this.lon[n] });
+		}
+		path.push({ lat: s.lat, lon: s.lon });
+		path.reverse();
+		path.push({ lat: g.lat, lon: g.lon });
+		return dedupe(path);
+	}
+}
+
+/** Drop consecutive duplicate points (a snap that lands exactly on a node). */
+function dedupe(path: Coord[]): Coord[] {
+	return path.filter((p, i) => i === 0 || p.lat !== path[i - 1].lat || p.lon !== path[i - 1].lon);
+}

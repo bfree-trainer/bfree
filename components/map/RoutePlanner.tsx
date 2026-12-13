@@ -7,7 +7,7 @@ import { getElevations } from 'lib/elevation';
 import type { Coord, CourseData } from 'lib/gpx_parser';
 import { rideRepository } from 'lib/orm';
 import { extractAllGpsPoints, getPopularityWaypoints } from 'lib/popularity_routing';
-import { getOsrmRoute } from 'lib/routing';
+import { getRoute } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
 import { useEffect, useReducer, useRef } from 'react';
 import { Marker, Polyline, Popup, Tooltip, useMap, useMapEvents } from 'react-leaflet';
@@ -27,7 +27,7 @@ type RoutePlannerState = {
 	/**
 	 * Routed segments:
 	 *   segments[0] = [waypoints[0]]  (single-point seed)
-	 *   segments[i>0] = OSRM route from waypoints[i-1] to waypoints[i],
+	 *   segments[i>0] = routed path from waypoints[i-1] to waypoints[i],
 	 *                   with the first coordinate omitted to avoid duplication.
 	 */
 	segments: EleCoord[][];
@@ -311,7 +311,7 @@ function RoutePlannerControls({
 	return null;
 }
 
-/** Shows a "Finding route…" status badge while OSRM is fetching. */
+/** Shows a "Finding route…" status badge while the router is working. */
 function RoutingStatusControl({ isRouting }: { isRouting: boolean }) {
 	const map = useMap();
 
@@ -426,7 +426,7 @@ export default function RoutePlanner({
 				waypoints = [from, ...popularWps, to];
 			}
 		}
-		return getOsrmRoute(waypoints);
+		return getRoute(waypoints);
 	};
 
 	// Track whether this is the initial mount — skip the first sync so that
@@ -617,7 +617,7 @@ export default function RoutePlanner({
 			const routeCoords = await routeSegment(waypoints[index - 1], waypoints[index + 1]);
 			newSegment = routeCoords.slice(1);
 		} catch (err) {
-			console.error('OSRM routing failed during waypoint deletion, falling back to straight line:', err);
+			console.error('Routing failed during waypoint deletion, falling back to straight line:', err);
 			newSegment = [{ lat: waypoints[index + 1].lat, lon: waypoints[index + 1].lon }];
 		}
 
@@ -643,7 +643,7 @@ export default function RoutePlanner({
 				nextSegment = routeCoords.slice(1);
 			}
 		} catch (err) {
-			console.error('OSRM routing failed during waypoint drag, falling back to straight line:', err);
+			console.error('Routing failed during waypoint drag, falling back to straight line:', err);
 			if (index > 0) prevSegment = [newWp];
 			if (index < waypoints.length - 1) nextSegment = [waypoints[index + 1]];
 		}
@@ -693,7 +693,7 @@ export default function RoutePlanner({
 				// Drop the first coordinate (it equals prevWp) to avoid duplication.
 				dispatch({ type: 'ADD_POINT', waypoint: newWp, segment: routeCoords.slice(1) });
 			} catch (err) {
-				console.error('OSRM routing failed, falling back to straight line:', err);
+				console.error('Routing failed, falling back to straight line:', err);
 				dispatch({ type: 'ADD_POINT', waypoint: newWp, segment: [newWp] });
 			}
 		},

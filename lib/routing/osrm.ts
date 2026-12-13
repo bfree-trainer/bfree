@@ -2,28 +2,28 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { Coord } from './gpx_parser';
+import type { Coord } from '../gpx_parser';
 
 /**
  * Get a routed path between two or more waypoints using OSRM with the bicycle
  * profile.  The bicycle profile respects one-way streets and prefers bike
  * lanes based on OpenStreetMap data.
  *
- * The OSRM server URL is configured via the NEXT_PUBLIC_OSRM_BASE_URL
- * environment variable (defaults to the public OSRM demo server).
- * For production deployments consider hosting your own OSRM instance:
- * https://project-osrm.org/
+ * Only used when NEXT_PUBLIC_OSRM_BASE_URL points to a self-hosted OSRM
+ * instance (https://project-osrm.org/); by default Bfree routes locally.
+ * Don't point this at the public demo server: it's rate limited and not meant
+ * for applications.
  *
+ * @param baseUrl - OSRM route service base URL, e.g. `https://osrm.example.org/route/v1`.
  * @param waypoints - At least two coordinates to route between.
  * @returns Array of route coordinates (including all intermediate points).
  * @throws Error if the routing request fails or returns no routes.
  */
-export async function getOsrmRoute(waypoints: Coord[]): Promise<Coord[]> {
+export async function getOsrmRoute(baseUrl: string, waypoints: Coord[]): Promise<Coord[]> {
 	if (waypoints.length < 2) {
 		return waypoints;
 	}
 
-	const baseUrl = process.env.NEXT_PUBLIC_OSRM_BASE_URL;
 	const coords = waypoints.map(({ lat, lon }) => `${lon},${lat}`).join(';');
 	const url = `${baseUrl}/bicycle/${coords}?overview=full&geometries=geojson`;
 

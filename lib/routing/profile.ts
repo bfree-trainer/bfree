@@ -1,0 +1,237 @@
+// SPDX-FileCopyrightText: Olli Vanhoja <olli.vanhoja@gmail.com>
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+/**
+ * Bicycle routing profile.
+ *
+ * A deliberately small port of the core ideas in OSRM's `bicycle.lua`:
+ * every OSM way gets a riding speed (how fast you'd actually go on it) and a
+ * preference factor (how much we'd rather avoid it).  The routing cost of an
+ * edge is `length / speed * factor`, i.e. "perceived seconds".
+ */
+
+export type WayTags = Record<string, string>;
+
+export type WayProfile = {
+	/** Cost multiplier per metre going along the way's node order, or 0 if forbidden. */
+	forward: number;
+	/** Cost multiplier per metre going against the node order, or 0 if forbidden. */
+	backward: number;
+};
+
+/** Highway types requested from OSM.  Everything else is ignored. */
+export const ROUTABLE_HIGHWAYS = [
+	'trunk',
+	'trunk_link',
+	'primary',
+	'primary_link',
+	'secondary',
+	'secondary_link',
+	'tertiary',
+	'tertiary_link',
+	'unclassified',
+	'residential',
+	'living_street',
+	'road',
+	'service',
+	'track',
+	'path',
+	'cycleway',
+	'footway',
+	'pedestrian',
+	'bridleway',
+	'steps',
+] as const;
+
+/** Tags the router reads.  The OSM loader drops all others to save memory. */
+export const RELEVANT_TAGS = [
+	'highway',
+	'access',
+	'bicycle',
+	'vehicle',
+	'motorroad',
+	'oneway',
+	'oneway:bicycle',
+	'junction',
+	'cycleway',
+	'cycleway:left',
+	'cycleway:right',
+	'cycleway:both',
+	'surface',
+	'tracktype',
+	'smoothness',
+	'area',
+];
+
+/** Riding speeds in km/h. */
+const HIGHWAY_SPEED: Record<string, number> = {
+	cycleway: 18,
+	trunk: 18,
+	trunk_link: 18,
+	primary: 18,
+	primary_link: 18,
+	secondary: 18,
+	secondary_link: 18,
+	tertiary: 18,
+	tertiary_link: 18,
+	unclassified: 17,
+	residential: 17,
+	road: 15,
+	service: 14,
+	living_street: 10,
+	track: 13,
+	path: 13,
+	bridleway: 8,
+};
+
+/** Speed when the bike has to be pushed (footways without bicycle access, steps, …). */
+const WALKING_SPEED = 5;
+const STEPS_SPEED = 2;
+
+/**
+ * Preference factors: < 1 attracts, > 1 repels.  Mirrors OSRM's "safety"
+ * penalties that steer cyclists away from busy arterial roads.
+ */
+const HIGHWAY_FACTOR: Record<string, number> = {
+	cycleway: 0.8,
+	trunk: 2.5,
+	trunk_link: 2.5,
+	primary: 1.8,
+	primary_link: 1.8,
+	secondary: 1.4,
+	secondary_link: 1.4,
+	tertiary: 1.15,
+	tertiary_link: 1.15,
+	unclassified: 1.0,
+	residential: 1.0,
+	road: 1.1,
+	service: 1.2,
+	living_street: 1.0,
+	track: 1.2,
+	path: 1.1,
+	bridleway: 1.5,
+	footway: 1.3,
+	pedestrian: 1.3,
+	steps: 1.5,
+};
+
+/** Speed caps for unpaved or rough surfaces, km/h. */
+const SURFACE_SPEED: Record<string, number> = {
+	compacted: 15,
+	fine_gravel: 14,
+	gravel: 11,
+	unpaved: 11,
+	pebblestone: 10,
+	dirt: 10,
+	earth: 10,
+	ground: 10,
+	grass: 7,
+	grass_paver: 8,
+	mud: 5,
+	sand: 5,
+	cobblestone: 10,
+	sett: 12,
+	unhewn_cobblestone: 8,
+	wood: 12,
+};
+
+const TRACKTYPE_SPEED: Record<string, number> = {
+	grade1: 16,
+	grade2: 12,
+	grade3: 9,
+	grade4: 7,
+	grade5: 5,
+};
+
+const SMOOTHNESS_SPEED: Record<string, number> = {
+	bad: 10,
+	very_bad: 6,
+	horrible: 4,
+	very_horrible: 3,
+	impassable: 0,
+};
+
+const YES = new Set(['yes', 'designated', 'permissive', 'destination']);
+const NO = new Set(['no', 'private', 'agricultural', 'forestry', 'delivery', 'use_sidepath']);
+
+/** Fastest speed (m/s) and smallest factor any edge can get; used for the A* heuristic. */
+export const MAX_SPEED_MS = Math.max(...Object.values(HIGHWAY_SPEED)) / 3.6;
+export const MIN_FACTOR = Math.min(...Object.values(HIGHWAY_FACTOR), 0.8);
+
+function hasCycleLane(tags: WayTags): boolean {
+	for (const key of ['cycleway', 'cycleway:left', 'cycleway:right', 'cycleway:both']) {
+		const v = tags[key];
+		if (v && v !== 'no' && v !== 'none' && v !== 'separate' && !v.startsWith('opposite')) return true;
+	}
+	return false;
+}
+
+function onewayAllowsContraflow(tags: WayTags): boolean {
+	if (tags['oneway:bicycle'] === 'no') return true;
+	const cw = [tags.cycleway, tags['cycleway:left'], tags['cycleway:right'], tags['cycleway:both']];
+	return cw.some((v) => v?.startsWith('opposite'));
+}
+
+/**
+ * Compute the per-metre cost multipliers of a way in both directions.
+ * Returns `null` if bicycles can't use the way at all.
+ */
+export function wayProfile(tags: WayTags): WayProfile | null {
+	const highway = tags.highway;
+	if (!highway || tags.area === 'yes') return null;
+	if (tags.motorroad === 'yes') return null;
+
+	const bicycle = tags.bicycle;
+	if (bicycle === 'no' || bicycle === 'use_sidepath') return null;
+	const bikeExplicitlyAllowed = bicycle !== undefined && YES.has(bicycle);
+	if (!bikeExplicitlyAllowed) {
+		if (NO.has(tags.access) || NO.has(tags.vehicle)) return null;
+	}
+	// Trunk roads are frequently closed to cyclists in practice; only use them
+	// when bikes are explicitly allowed.
+	if ((highway === 'trunk' || highway === 'trunk_link') && !bikeExplicitlyAllowed) return null;
+
+	let speed: number;
+	if (highway === 'steps') {
+		speed = STEPS_SPEED;
+	} else if (highway === 'footway' || highway === 'pedestrian') {
+		// Ridable only when signed for bikes, otherwise push.
+		speed = bikeExplicitlyAllowed ? 15 : WALKING_SPEED;
+	} else if (bicycle === 'dismount') {
+		speed = WALKING_SPEED;
+	} else {
+		speed = HIGHWAY_SPEED[highway];
+		if (speed === undefined) return null;
+	}
+
+	const surfaceCap = Math.min(
+		SURFACE_SPEED[tags.surface] ?? Infinity,
+		TRACKTYPE_SPEED[tags.tracktype] ?? Infinity,
+		SMOOTHNESS_SPEED[tags.smoothness] ?? Infinity
+	);
+	if (surfaceCap === 0) return null;
+	if (speed > surfaceCap) speed = surfaceCap;
+
+	let factor = HIGHWAY_FACTOR[highway] ?? 1.2;
+	if (bicycle === 'designated' && highway !== 'cycleway') factor = Math.min(factor, 0.85);
+	if (hasCycleLane(tags)) factor = Math.max(0.85, factor * 0.75);
+
+	const forward = factor / (speed / 3.6);
+
+	const oneway = tags.oneway;
+	const isRoundabout = tags.junction === 'roundabout' || tags.junction === 'circular';
+	let fwdAllowed = true;
+	let bwdAllowed = true;
+	if (oneway === 'yes' || oneway === '1' || oneway === 'true' || (isRoundabout && oneway !== 'no')) {
+		bwdAllowed = onewayAllowsContraflow(tags);
+	} else if (oneway === '-1' || oneway === 'reverse') {
+		fwdAllowed = onewayAllowsContraflow(tags);
+	}
+	if (tags['oneway:bicycle'] === 'yes') bwdAllowed = false;
+
+	return {
+		forward: fwdAllowed ? forward : 0,
+		backward: bwdAllowed ? forward : 0,
+	};
+}

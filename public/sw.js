@@ -55,6 +55,10 @@ self.addEventListener('fetch', (event) => {
 	const url = new URL(request.url);
 	if (url.pathname.startsWith('/_next/')) return;
 
+	// Vector tiles for route planning are cached by the routing worker in
+	// IndexedDB; caching them here as well would only double the storage.
+	if (url.pathname.endsWith('.pbf')) return;
+
 	const isNavigation = request.mode === 'navigate' || request.destination === 'document';
 
 	if (isNavigation) {
