@@ -2,14 +2,13 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ReactNode, useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import CardActions from '@mui/material/CardActions';
 import CardContent from '@mui/material/CardContent';
-import { SensorCard, ActionButton } from 'components/SensorCard';
-import { Paired, pairDevice } from 'lib/ble';
-import { GlobalState, useGlobalState } from 'lib/global';
-import { readBatteryLevel, startBatteryLevelNotifications } from 'lib/ble';
+import { ActionButton, SensorCard } from 'components/SensorCard';
+import { type Paired, pairDevice, readBatteryLevel, startBatteryLevelNotifications } from 'lib/ble';
+import { type GlobalState, useGlobalState } from 'lib/global';
+import { type ReactNode, useEffect, useState } from 'react';
 
 type Severity = 'error' | 'info' | 'success' | 'warning';
 
@@ -54,9 +53,9 @@ export default function Ble({
 	const [btAvailable, setBtAvailable] = useState(false);
 	const [pairingRequest, setPairingRequest] = useState(false);
 	const [isPairing, setIsPairing] = useState(false);
-	// @ts-ignore
+	// @ts-expect-error
 	const [btDevice, setBtDevice] = useGlobalState(`btDevice_${globalBtDeviceName}`);
-	// @ts-ignore
+	// @ts-expect-error
 	const [_GloblBatteryLevel, setGloblBatteryLevel] = useGlobalState(`batt_${globalBtDeviceName}`);
 	const [batteryLevel, setBatteryLevel] = useState(-1);
 	const [info, setInfo] = useState<InfoMessage>(pairedWithMessage(btDevice));
@@ -80,6 +79,7 @@ export default function Ble({
 			.catch(() => {});
 	}, []);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: intentionally limited deps (carried over from ESLint).
 	useEffect(() => {
 		if (pairingRequest) {
 			setPairingRequest(false);
@@ -132,7 +132,7 @@ export default function Ble({
 				}
 			})();
 		}
-	}, [pairingRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+	}, [pairingRequest]);
 
 	const scanDevices = () => {
 		setPairingRequest(true);

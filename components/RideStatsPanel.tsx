@@ -2,17 +2,17 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useMemo } from 'react';
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
 import Paper from '@mui/material/Paper';
-import Typography from '@mui/material/Typography';
 import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
+import { formatDuration } from 'lib/format';
+import { useGlobalState } from 'lib/global';
+import { formatWeekLabel } from 'lib/locale';
 import type { RideEntry } from 'lib/orm';
 import { smartDistanceUnitFormat } from 'lib/units';
-import { useGlobalState } from 'lib/global';
-import { formatDuration } from 'lib/format';
-import { formatWeekLabel } from 'lib/locale';
+import { useMemo } from 'react';
 
 type Logs = RideEntry[];
 

@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { CourseData } from '../gpx_parser';
 import { base64ToString, digestSHA1, stringToBase64 } from '../ab';
+import type { CourseData } from '../gpx_parser';
 
 export type { CourseData };
 

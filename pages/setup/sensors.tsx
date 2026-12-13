@@ -2,32 +2,32 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useState } from 'react';
-import { styled } from '@mui/material/styles';
-import Box from '@mui/material/Box';
-import CardActions from '@mui/material/CardActions';
-import Container from '@mui/material/Container';
-import Grid from '@mui/material/Grid';
 import IconBike from '@mui/icons-material/DirectionsBike';
-import IconCadence from '@mui/icons-material/FlipCameraAndroid';
 import IconHeart from '@mui/icons-material/Favorite';
+import IconCadence from '@mui/icons-material/FlipCameraAndroid';
 import IconPower from '@mui/icons-material/OfflineBolt';
 import IconSpeed from '@mui/icons-material/Speed';
 import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import CardActions from '@mui/material/CardActions';
 import CardContent from '@mui/material/CardContent';
-import Title from 'components/Title';
+import Container from '@mui/material/Container';
+import Grid from '@mui/material/Grid';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import MyHead from 'components/MyHead';
-import { Paired } from 'lib/ble';
+import { ActionButton, iconStyle, SensorCard } from 'components/SensorCard';
+import SensorValue from 'components/SensorValue';
+import Ble from 'components/setup/Ble';
+import Title from 'components/Title';
+import { TrainerCalibrationModal } from 'components/trainer/TrainerControl';
+import type { Paired } from 'lib/ble';
 import { startCyclingPowerMeasurementNotifications } from 'lib/ble/cpp';
 import { startCyclingSpeedAndCadenceMeasurementNotifications } from 'lib/ble/cscp';
 import { startHRMNotifications } from 'lib/ble/hrm';
 import { createSmartTrainerController } from 'lib/ble/trainer';
-import SensorValue from 'components/SensorValue';
-import { TrainerCalibrationModal } from 'components/trainer/TrainerControl';
-import { useGlobalState, getGlobalState } from 'lib/global';
-import Ble from 'components/setup/Ble';
-import { ActionButton, SensorCard, iconStyle } from 'components/SensorCard';
-import Typography from '@mui/material/Typography';
+import { getGlobalState, useGlobalState } from 'lib/global';
+import { useEffect, useState } from 'react';
 
 const EMULATOR_ENABLED = process.env.NEXT_PUBLIC_TRAINER_EMULATOR === '1';
 
@@ -48,6 +48,7 @@ function TrainerEmulatorSetup() {
 	const [sensorValue, setSensorValue] = useGlobalState('smart_trainer');
 	const [smartTrainerControl, setSmartTrainerControl] = useGlobalState('smart_trainer_control');
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: intentionally limited deps (carried over from ESLint).
 	useEffect(() => {
 		// Only start the emulator once; it should persist even when this
 		// component unmounts (i.e. the user navigates away from this page).
@@ -66,7 +67,7 @@ function TrainerEmulatorSetup() {
 		});
 		// No cleanup – the emulator stays running as long as the app is open,
 		// just like a real BLE trainer that stays connected across page navigations.
-	}, []); // eslint-disable-line react-hooks/exhaustive-deps
+	}, []);
 
 	return (
 		<SensorCard icon={<IconBike sx={iconStyle} />} title="Smart Trainer" batteryLevel={-1}>

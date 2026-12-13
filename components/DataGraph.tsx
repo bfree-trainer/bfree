@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import Graph, { type Series, type SeriesDataPoint } from 'components/Graph';
+import type { createActivityLog, Lap } from 'lib/activity_log';
 import { useGlobalState } from 'lib/global';
-import { createActivityLog, Lap } from 'lib/activity_log';
-import { speedUnitConv, UnitConv } from 'lib/units';
-import Graph, { SeriesDataPoint, Series } from 'components/Graph';
 import { metricColorList } from 'lib/tokens';
+import { speedUnitConv, type UnitConv } from 'lib/units';
 
 // TODO maybe this re-export is unnecessary
 export const measurementColors = [...metricColorList];

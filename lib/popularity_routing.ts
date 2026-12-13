@@ -58,12 +58,7 @@ const MIN_T_GAP = 0.15;
  * @returns Intermediate waypoints sorted from `from` toward `to`, or an empty
  *          array when there is insufficient historical data.
  */
-export function getPopularityWaypoints(
-	from: Coord,
-	to: Coord,
-	historicalPoints: Coord[],
-	maxWaypoints = 3
-): Coord[] {
+export function getPopularityWaypoints(from: Coord, to: Coord, historicalPoints: Coord[], maxWaypoints = 3): Coord[] {
 	if (historicalPoints.length === 0) return [];
 
 	const latSpan = Math.abs(to.lat - from.lat);

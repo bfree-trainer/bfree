@@ -2,12 +2,12 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useState, useRef, useMemo } from 'react';
 import L from 'leaflet';
+import type { CourseData, Segment, Trackpoint } from 'lib/gpx_parser';
+import { useMemo, useRef, useState } from 'react';
 import { FeatureGroup, Polyline } from 'react-leaflet';
 import { EditControl } from 'react-leaflet-draw';
 import { createMarkerIcon } from './Marker';
-import { CourseData, Segment, Trackpoint } from 'lib/gpx_parser';
 import MapWaypoint from './Waypoint';
 import 'leaflet/leaflet.css';
 import 'leaflet-draw/leaflet.draw.css';
@@ -60,20 +60,20 @@ export default function MapEditCourse({
 		newCourse.tracks = [{ segments: [] }];
 		newCourse.waypoints = [];
 
-		// @ts-ignore
+		// @ts-expect-error
 		for (const [_key, layer] of Object.entries(featureGroupRef.current.getLayers())) {
 			if (layer instanceof L.Polyline) {
-				// @ts-ignore
+				// @ts-expect-error
 				if (layer._latlngs && layer._latlngs.length > 0) {
 					updateTrackSegment(
 						newCourse,
 						seg++,
-						// @ts-ignore
+						// @ts-expect-error
 						layer._latlngs.map((v) => ({ lat: v.lat, lon: v.lng }))
 					);
 				}
 			} else if (layer instanceof L.Marker) {
-				// @ts-ignore
+				// @ts-expect-error
 				newCourse.waypoints[wp++] = { lat: layer._latlng.lat, lon: layer._latlng.lng };
 			}
 		}

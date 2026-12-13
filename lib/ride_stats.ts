@@ -185,8 +185,8 @@ function computeNormalizedPower(points: Array<TrackPoint & { power: number }>): 
 		rollingAvgs.push(windowSum / count);
 	}
 
-	const meanPow4 = rollingAvgs.reduce((sum, v) => sum + Math.pow(v, 4), 0) / rollingAvgs.length;
-	return Math.pow(meanPow4, 0.25);
+	const meanPow4 = rollingAvgs.reduce((sum, v) => sum + v ** 4, 0) / rollingAvgs.length;
+	return meanPow4 ** 0.25;
 }
 
 /**

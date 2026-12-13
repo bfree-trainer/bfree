@@ -10,10 +10,9 @@ export function getClientLang(): string {
 			return Intl.NumberFormat().resolvedOptions().locale;
 		} catch (_err) {
 			if (window.navigator.languages) {
-				// @ts-ignore
 				return window.navigator.languages[0];
 			} else {
-				// @ts-ignore
+				// @ts-expect-error
 				return window.navigator.userLanguage || window.navigator.language;
 			}
 		}

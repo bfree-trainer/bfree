@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { GlobalState } from './global';
+import type { GlobalState } from './global';
 
 export const rollingResistanceCoeff = {
 	wood: 0.001, // Wooden track

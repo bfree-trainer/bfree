@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 'use client';
+import type { LatLngBoundsExpression } from 'leaflet';
 import { useEffect } from 'react';
 import { Polyline, useMap } from 'react-leaflet';
-import type { LatLngBoundsExpression } from 'leaflet';
 
 /**
  * Renders all ride tracks as semi-transparent polylines so that

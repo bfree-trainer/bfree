@@ -2,23 +2,30 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import IconHeart from '@mui/icons-material/Favorite';
+import NotificationsIcon from '@mui/icons-material/Notifications';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
 import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
-import IconHeart from '@mui/icons-material/Favorite';
-import NotificationsIcon from '@mui/icons-material/Notifications';
 import Popover from '@mui/material/Popover';
-import React, { ReactNode, useState } from 'react';
 import Stack from '@mui/material/Stack';
+import { styled } from '@mui/material/styles';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
-import { styled } from '@mui/material/styles';
+import {
+	type AppNotification,
+	type GlobalState,
+	type SensorType,
+	sensorNames,
+	setGlobalState,
+	useGlobalState,
+} from 'lib/global';
+import { type TrainerMeasurements, useHeartRateMeasurement } from 'lib/measurements';
 import { useRouter } from 'next/router';
+import React, { type ReactNode, useState } from 'react';
 import BatteryLevel from './BatteryLevel';
-import { GlobalState, sensorNames, SensorType, useGlobalState, setGlobalState, AppNotification } from 'lib/global';
-import { TrainerMeasurements, useHeartRateMeasurement } from 'lib/measurements';
 
 type Notification = AppNotification & {
 	icon?: React.ReactNode;
@@ -101,7 +108,8 @@ const batteryPoweredSensors: SensorType[] = [
 function useBatteryLevelAlerts(): Notification[] {
 	const sensors: [sensorType: string, battLevel: number][] = batteryPoweredSensors.map((sensorType) => [
 		sensorType,
-		useGlobalState(`batt_${sensorType}` as keyof GlobalState)[0], // eslint-disable-line react-hooks/rules-of-hooks
+		// biome-ignore lint/correctness/useHookAtTopLevel: batteryPoweredSensors is a constant, so the hook order is stable.
+		useGlobalState(`batt_${sensorType}` as keyof GlobalState)[0],
 	]);
 
 	const getIcon = (l: number) => <BatteryLevel batteryLevel={l} />;

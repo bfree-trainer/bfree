@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import IconStart from '@mui/icons-material/PlayArrow';
 import IconStartDisabled from '@mui/icons-material/PlayDisabled';
+import BottomNavigationAction from '@mui/material/BottomNavigationAction';
+import BottomNavi from 'components/BottomNavi';
+import WarningDialog from 'components/WarningDialog';
+import { useGlobalState } from 'lib/global';
 import { useRouter } from 'next/router';
 import { useState } from 'react';
-import { useGlobalState } from 'lib/global';
-import WarningDialog from 'components/WarningDialog';
-import BottomNavi from 'components/BottomNavi';
 
 export default function StartButton({ disabled, href }: { disabled?: boolean; href: string }) {
 	const router = useRouter();

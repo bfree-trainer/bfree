@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useState } from 'react';
+import IconBike from '@mui/icons-material/DirectionsBike';
 import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
 import Slider from '@mui/material/Slider';
 import Typography from '@mui/material/Typography';
-import IconBike from '@mui/icons-material/DirectionsBike';
 import { getEmulatorState, setEmulatorVirtualSpeed } from 'lib/ble/trainer_emulator';
 import { useGlobalState } from 'lib/global';
+import { useEffect, useState } from 'react';
 
 const MAX_SPEED_KMH = 60;
 

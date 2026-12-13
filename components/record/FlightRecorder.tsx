@@ -2,22 +2,23 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect } from 'react';
-import { useGlobalState, getGlobalState, setGlobalState } from 'lib/global';
-import { createActivityLog, ActivityType } from 'lib/activity_log';
-import { rideRepository } from 'lib/orm';
+import { type ActivityType, createActivityLog } from 'lib/activity_log';
+import { getGlobalState, setGlobalState, useGlobalState } from 'lib/global';
 import {
 	getCyclingCadenceMeasurement,
 	getCyclingPowerMeasurement,
 	getCyclingSpeedMeasurement,
 	getHeartRateMeasurement,
 } from 'lib/measurements';
+import { rideRepository } from 'lib/orm';
+import { useEffect } from 'react';
 
 export default function FlightRecorder({ startTime, activityType }: { startTime: number; activityType: ActivityType }) {
 	const [samplingRate] = useGlobalState('samplingRate');
 	const [logger, setLogger] = useGlobalState('currentActivityLog');
 	const [bikeParams] = useGlobalState('bike');
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: intentionally limited deps (carried over from ESLint).
 	useEffect(() => {
 		if (!logger && startTime !== 0) {
 			try {
@@ -33,8 +34,9 @@ export default function FlightRecorder({ startTime, activityType }: { startTime:
 				console.error(err);
 			}
 		}
-	}, [startTime]); // eslint-disable-line react-hooks/exhaustive-deps
+	}, [startTime]);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: intentionally limited deps (carried over from ESLint).
 	useEffect(
 		() => {
 			let resetOffset = true;
@@ -176,7 +178,7 @@ export default function FlightRecorder({ startTime, activityType }: { startTime:
 		},
 		// Note: 'bikeParams.wheelCircumference' and 'samplingRate' won't change
 		//       while we are in the recorder.
-		[logger] // eslint-disable-line react-hooks/exhaustive-deps
+		[logger]
 	);
 
 	return <div></div>;

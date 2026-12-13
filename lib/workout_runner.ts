@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { LapTriggerMethod } from './activity_log';
+import type { LapTriggerMethod } from './activity_log';
 
 export type RunnerMessage = {
 	time: number; // ms

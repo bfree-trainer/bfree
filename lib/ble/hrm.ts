@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { HrmMeasurements } from '../measurements';
+import type { HrmMeasurements } from '../measurements';
 
 export async function startHRMNotifications(server: BluetoothRemoteGATTServer, cb: (res: HrmMeasurements) => void) {
 	const service = await server.getPrimaryService('heart_rate');
 	const characteristic = await service.getCharacteristic('heart_rate_measurement');
 
 	const listener = (event: Event) => {
-		// @ts-ignore
+		// @ts-expect-error
 		const value = event.target.value;
 		const flags = value.getUint8(0);
 		const rate16Bits = flags & 0x1;

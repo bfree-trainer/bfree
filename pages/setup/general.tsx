@@ -5,12 +5,12 @@
 import Box from '@mui/material/Box';
 import Container from '@mui/material/Container';
 import Grid from '@mui/material/Grid';
-import MyHead from 'components/MyHead';
-import Title from 'components/Title';
-import { BooleanConfigParam, EnumConfigParam, UnsignedConfigParam } from 'components/SetupComponents';
-import { UnitConv, distanceUnitConv, speedUnitConv } from 'lib/units';
-import { getClientLang } from 'lib/locale';
 import Typography from '@mui/material/Typography';
+import MyHead from 'components/MyHead';
+import { BooleanConfigParam, EnumConfigParam, UnsignedConfigParam } from 'components/SetupComponents';
+import Title from 'components/Title';
+import { getClientLang } from 'lib/locale';
+import { distanceUnitConv, speedUnitConv, type UnitConv } from 'lib/units';
 
 const gen = (uc: UnitConv): [string, string][] => Object.keys(uc).map((k) => [k, uc[k].name]);
 const speedUnits: [string, string][] = gen(speedUnitConv);

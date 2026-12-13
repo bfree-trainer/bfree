@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { TrainerMeasurements } from '../measurements';
 import defer from '../defer';
+import type { TrainerMeasurements } from '../measurements';
 
 // Supported page requests
 type PageNumber = 1 | 2 | 16 | 17 | 21 | 25 | 32 | 48 | 49 | 50 | 51 | 54 | 55 | 71 | 80 | 81;
@@ -367,7 +367,7 @@ export async function createSmartTrainerController(
 	};
 
 	const rxListener = (event: Event) => {
-		// @ts-ignore
+		// @ts-expect-error
 		const value = event.target.value;
 
 		const sync = value.getUint8(0);
@@ -407,7 +407,7 @@ export async function createSmartTrainerController(
 		const offset = 4;
 		const pageNumber = value.getUint8(offset);
 		//console.log('FEC-C received page', pageNumber);
-		let pageData; // This will be sent to listeners and queued reqs
+		let pageData: Parameters<PageListener>[0]; // This will be sent to listeners and queued reqs
 		if (pageNumber === 1) {
 			// Calibration request and response
 			const calibrationRes = value.getUint8(offset + 1);

@@ -97,6 +97,7 @@ export function smartDistanceUnitFormat(distanceUnit: keyof UnitConv, dMeters: n
 	}
 
 	switch (distanceUnit) {
+		// biome-ignore lint/suspicious/noFallthroughSwitchClause: fall back to the smaller unit.
 		case 'km':
 			v = doConv(distanceUnitConv.km, dMeters);
 			if (v[0] >= 1) {
@@ -105,11 +106,13 @@ export function smartDistanceUnitFormat(distanceUnit: keyof UnitConv, dMeters: n
 		case 'm':
 			v = doConv(distanceUnitConv.m, dMeters);
 			return makePretty(v, 0);
+		// biome-ignore lint/suspicious/noFallthroughSwitchClause: fall back to the smaller unit.
 		case 'mi':
 			v = doConv(distanceUnitConv.mi, dMeters);
 			if (v[0] >= 1.0) {
 				return makePretty(v, 2);
 			}
+		// biome-ignore lint/suspicious/noFallthroughSwitchClause: fall back to the smaller unit.
 		case 'yd':
 			v = doConv(distanceUnitConv.yd, dMeters);
 			if (distanceUnit == 'yd' || v[0] >= 1.0) {

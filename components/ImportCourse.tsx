@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useState, useRef, ChangeEvent } from 'react';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
@@ -12,6 +11,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import InputLabel from '@mui/material/InputLabel';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
+import { type ChangeEvent, useRef, useState } from 'react';
 
 export default function ImportCourseDialog({ newCourse }: { newCourse: (name: string, file: File) => void }) {
 	const nameRef = useRef();
@@ -27,7 +27,7 @@ export default function ImportCourseDialog({ newCourse }: { newCourse: (name: st
 	const handleCreate = () => {
 		if (!file) return;
 		setCreating(true);
-		// @ts-ignore
+		// @ts-expect-error
 		newCourse(nameRef?.current?.value || '', file);
 		setOpen(false);
 		setCreating(false);

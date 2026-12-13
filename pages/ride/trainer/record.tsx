@@ -2,52 +2,50 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import IconShowChart from '@mui/icons-material/ShowChart';
 import Box from '@mui/material/Box';
 import Container from '@mui/material/Container';
-import DefaultErrorPage from 'next/error';
 import { styled } from '@mui/material/styles';
-import { useRouter } from 'next/router';
-import { useState, useEffect, useMemo, useRef } from 'react';
-import FlightRecorder from 'components/record/FlightRecorder';
-import DummyCard from 'components/record/DummyCard';
-import MeasurementCard from 'components/record/MeasurementCard';
+import DataGraph from 'components/DataGraph';
 import MyHead from 'components/MyHead';
+import { RecordActionButtons } from 'components/record/ActionButtons';
+import DummyCard from 'components/record/DummyCard';
+import FlightRecorder from 'components/record/FlightRecorder';
+import MeasurementCard from 'components/record/MeasurementCard';
 import PauseModal from 'components/record/PauseModal';
-import ResistanceControl, { Resistance } from 'components/record/ResistanceControl';
+import RecordCard, { RecordCardRow, RecordDashboard } from 'components/record/RecordCard';
+import ResistanceControl, { type Resistance } from 'components/record/ResistanceControl';
 import Ride from 'components/record/Ride';
-import RecordCard, { RecordDashboard, RecordCardRow } from 'components/record/RecordCard';
-import IconShowChart from '@mui/icons-material/ShowChart';
-import { metricColors } from 'lib/tokens';
 import Stopwatch from 'components/record/Stopwatch';
 import WorkoutController from 'components/record/WorkoutController';
 import YouTubeSidePane from 'components/record/YouTubeSidePane';
-import { LapTriggerMethod, ActivityType } from 'lib/activity_log';
-import { RecordActionButtons } from 'components/record/ActionButtons';
-import { useGlobalState, ControlParams, setGlobalState } from 'lib/global';
-import { PowerLimits } from 'components/ride/PowerResistance';
-import useInterval from 'lib/use-interval';
-import { useHeartRateMeasurement, getCyclingSpeedMeasurement } from 'lib/measurements';
-import DataGraph from 'components/DataGraph';
-import { parseXmlText } from 'lib/xml_parser';
+import type { PowerLimits } from 'components/ride/PowerResistance';
+import type { ActivityType, LapTriggerMethod } from 'lib/activity_log';
+import { type ControlParams, setGlobalState, useGlobalState } from 'lib/global';
 import { gpxDocument2obj } from 'lib/gpx_parser';
+import { getCyclingSpeedMeasurement, useHeartRateMeasurement } from 'lib/measurements';
+import { metricColors } from 'lib/tokens';
+import useInterval from 'lib/use-interval';
+import { calcWindResistanceCoeff, stdBikeDragCoefficient, stdBikeFrontalArea } from 'lib/virtual_params';
 import {
-	getTimedTrackpoints,
-	calcGpsPlaybackRate,
 	calcAveragePlaybackRate,
-	calcSlopeAtVideoTime,
+	calcGpsPlaybackRate,
 	calcPositionAtVideoTime,
+	calcSlopeAtVideoTime,
 	getRollingResistanceCoeff,
+	getTimedTrackpoints,
 } from 'lib/virtual_video';
-import { calcWindResistanceCoeff, stdBikeFrontalArea, stdBikeDragCoefficient } from 'lib/virtual_params';
+import { parseXmlText } from 'lib/xml_parser';
+import DefaultErrorPage from 'next/error';
+import { useRouter } from 'next/router';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 const EMULATOR_ENABLED = process.env.NEXT_PUBLIC_TRAINER_EMULATOR === '1';
 // Conditionally import the overlay so it is excluded from non-emulator builds.
-// eslint-disable-next-line @typescript-eslint/no-empty-function
 let TrainerEmulatorOverlay: () => JSX.Element | null = () => null;
 if (EMULATOR_ENABLED) {
 	// This dynamic require is intentional: when the env flag is false the
 	// bundler tree-shakes this branch away.
-	// eslint-disable-next-line @typescript-eslint/no-var-requires
 	TrainerEmulatorOverlay = require('components/TrainerEmulator').TrainerEmulatorOverlay;
 }
 
@@ -267,6 +265,7 @@ function VirtualRideDashboard() {
 	}, [ridePaused]);
 
 	// Reset slope to zero and clear virtual position when the dashboard unmounts.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: intentionally limited deps (carried over from ESLint).
 	useEffect(() => {
 		return () => {
 			if (smartTrainerControlRef.current) {
@@ -279,7 +278,7 @@ function VirtualRideDashboard() {
 			});
 			setGlobalState('virtualPosition', null);
 		};
-	}, []); // eslint-disable-line react-hooks/exhaustive-deps
+	}, []);
 
 	// Adjust playback rate, slope resistance, and virtual GPS position every second
 	useInterval(async () => {
@@ -352,6 +351,7 @@ function VirtualRideDashboard() {
 				overflow: 'hidden',
 			}}
 		>
+			{/* biome-ignore lint/a11y/useMediaCaption: silent scenery footage with no speech to caption. */}
 			<video
 				ref={videoRef}
 				src={videoUrl}
@@ -491,7 +491,6 @@ export default function RideRecord() {
 
 		(async () => {
 			try {
-				// @ts-ignore
 				wakeLock = await navigator.wakeLock.request('screen');
 			} catch (err) {
 				console.warn(`WakeLock failed: ${err.name}, ${err.message}`);
@@ -528,7 +527,7 @@ export default function RideRecord() {
 
 	// auto split handling
 	useInterval(async () => {
-		if (!rideEnded && !ridePaused && !!autoSplit) {
+		if (!rideEnded && !ridePaused && autoSplit) {
 			if (autoSplit.endsWith('min') && elapsedLapTime >= parseInt(autoSplit) * 60_000) {
 				doSplit(Date.now(), 'Time');
 			} else if (autoSplit.endsWith('km') && lapDistance >= parseInt(autoSplit) * 1000) {

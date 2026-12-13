@@ -2,15 +2,15 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useReducer, useEffect, useRef } from 'react';
-import { useMap, useMapEvents, Polyline, Marker, Tooltip, Popup } from 'react-leaflet';
 import L from 'leaflet';
-import { CourseData, Coord } from 'lib/gpx_parser';
 import { getElevations } from 'lib/elevation';
-import { getOsrmRoute } from 'lib/routing';
+import type { Coord, CourseData } from 'lib/gpx_parser';
 import { rideRepository } from 'lib/orm';
 import { extractAllGpsPoints, getPopularityWaypoints } from 'lib/popularity_routing';
+import { getOsrmRoute } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
+import { useEffect, useReducer, useRef } from 'react';
+import { Marker, Polyline, Popup, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 
 // ---------------------------------------------------------------------------
@@ -84,9 +84,9 @@ function routePlannerReducer(state: RoutePlannerState, action: RoutePlannerActio
 		}
 		case 'SET_ROUTING':
 			return { ...state, isRouting: action.value };
+		// biome-ignore lint/suspicious/noFallthroughSwitchClause: CLEAR falls through to editReducer to record history.
 		case 'CLEAR':
 			if (state.waypoints.length === 0) return state;
-		// falls through
 		default: {
 			const next = editReducer(state, action);
 			if (next === state) return state;
@@ -742,6 +742,7 @@ export default function RoutePlanner({
 								<div style={{ marginBottom: 8, fontWeight: 500, fontSize: 13 }}>{label}</div>
 								{/* red.A400 (#ff1744) — matches the project's error accent token */}
 								<button
+									type="button"
 									onClick={() => handleDeleteWaypoint(i)}
 									style={{
 										background: '#ff1744',

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import IconHelpOutline from '@mui/icons-material/HelpOutline';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import CardMedia from '@mui/material/CardMedia';
@@ -10,19 +11,17 @@ import FormControl from '@mui/material/FormControl';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import FormHelperText from '@mui/material/FormHelperText';
 import Grid from '@mui/material/Grid';
-import IconHelpOutline from '@mui/icons-material/HelpOutline';
 import InputAdornment from '@mui/material/InputAdornment';
 import InputLabel from '@mui/material/InputLabel';
 import MenuItem from '@mui/material/MenuItem';
-import Select, { SelectChangeEvent } from '@mui/material/Select';
+import Select, { type SelectChangeEvent } from '@mui/material/Select';
+import { styled, type Theme } from '@mui/material/styles';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { Theme } from '@mui/material/styles';
-import { styled } from '@mui/material/styles';
-import { ReactNode, useState } from 'react';
 import { useGlobalState } from 'lib/global';
 import { isValidUnsigned } from 'lib/validation';
+import { type ReactNode, useState } from 'react';
 
 const PREFIX = 'SetupComponents';
 export const classes = {
@@ -133,7 +132,7 @@ export function UnsignedConfigParam({
 	unit?: string;
 	configName: string;
 }) {
-	// @ts-ignore
+	// @ts-expect-error
 	const [value, setValue] = useGlobalState(configName);
 
 	return (
@@ -154,7 +153,7 @@ export function BooleanConfigParam({
 	label?: string;
 	configName: string;
 }) {
-	// @ts-ignore
+	// @ts-expect-error
 	const [value, setValue] = useGlobalState(configName);
 	const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
 		setValue(event.target.checked);
@@ -186,7 +185,7 @@ export function EnumConfigParam({
 	items: [string, string][];
 	configName: string;
 }) {
-	// @ts-ignore
+	// @ts-expect-error
 	const [value, setValue] = useGlobalState(configName);
 	const handleChange = (event: SelectChangeEvent<string>) => setValue(event.target.value);
 

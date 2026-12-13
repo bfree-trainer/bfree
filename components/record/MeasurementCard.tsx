@@ -2,18 +2,18 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import IconCadence from '@mui/icons-material/FlipCameraAndroid';
 import IconHeart from '@mui/icons-material/Favorite';
+import IconCadence from '@mui/icons-material/FlipCameraAndroid';
 import IconPower from '@mui/icons-material/OfflineBolt';
 import IconSpeed from '@mui/icons-material/Speed';
-import { Measurement, CscMeasurements, HrmMeasurements, useMeasurementByType } from 'lib/measurements';
-import { useState, useEffect, useMemo } from 'react';
-import { UnitConv, speedUnitConv } from 'lib/units';
-import { useGlobalState } from 'lib/global';
-import { metricColors, metricAccentColors } from 'lib/tokens';
 import Box from '@mui/material/Box';
 import { visuallyHidden } from '@mui/utils';
 import RecordCard, { recordFont, recordInlineLabelSx, recordNumberSx } from 'components/record/RecordCard';
+import { useGlobalState } from 'lib/global';
+import { type CscMeasurements, type HrmMeasurements, type Measurement, useMeasurementByType } from 'lib/measurements';
+import { metricAccentColors, metricColors } from 'lib/tokens';
+import { speedUnitConv, type UnitConv } from 'lib/units';
+import { useEffect, useMemo, useState } from 'react';
 
 type DisplayValue = {
 	value: number;

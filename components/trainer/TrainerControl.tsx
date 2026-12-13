@@ -2,18 +2,17 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import Modal from '@mui/material/Modal';
-import { styled } from '@mui/material/styles';
-import Slider from '@mui/material/Slider';
-import Typography from '@mui/material/Typography';
-import { Theme } from '@mui/material/styles';
-import ArrowRightAltIcon from '@mui/icons-material/ArrowRightAlt';
 import ArrowOutwardIcon from '@mui/icons-material/ArrowOutward';
-import { useState, useEffect } from 'react';
-import { useGlobalState } from 'lib/global';
-import { speedUnitConv } from 'lib/units';
+import ArrowRightAltIcon from '@mui/icons-material/ArrowRightAlt';
+import Modal from '@mui/material/Modal';
+import Slider from '@mui/material/Slider';
+import { styled, type Theme } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import SensorValue from 'components/SensorValue';
+import { useGlobalState } from 'lib/global';
 import { modalBorder } from 'lib/tokens';
+import { speedUnitConv } from 'lib/units';
+import { useEffect, useState } from 'react';
 
 const PREFIX = 'TrainerControl';
 const classes = {
@@ -183,6 +182,7 @@ export function TrainerCalibrationModal({ open, onClose }) {
 		};
 	}, [calResult]);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: intentionally limited deps (carried over from ESLint).
 	useEffect(
 		() => {
 			let tim: ReturnType<typeof setTimeout>;
@@ -241,7 +241,7 @@ export function TrainerCalibrationModal({ open, onClose }) {
 		},
 		// We don't actually care if smartTrainerControl changes because the user
 		// in that case the user should just reopen the modal.
-		[open] // eslint-disable-line react-hooks/exhaustive-deps
+		[open]
 	);
 
 	const body = (

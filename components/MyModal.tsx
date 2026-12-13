@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useId } from 'react';
+import Modal, { type ModalProps } from '@mui/material/Modal';
 import { styled } from '@mui/material/styles';
-import Modal, { ModalProps } from '@mui/material/Modal';
 import { modalBorder } from 'lib/tokens';
+import { useId } from 'react';
 
 const PREFIX = 'MyModal';
 const classes = {
@@ -41,13 +41,7 @@ export default function MyModal(
 	const descId = `${id}-modal-description`;
 
 	return (
-		<Modal
-			open={open}
-			onClose={onClose}
-			{...rest}
-			aria-labelledby={titleId}
-			aria-describedby={descId}
-		>
+		<Modal open={open} onClose={onClose} {...rest} aria-labelledby={titleId} aria-describedby={descId}>
 			<StyledDiv style={modalStyle || defaultModalStyle} className={classes.paper}>
 				<h2 id={titleId}>{title}</h2>
 				<p id={descId}>{description}</p>

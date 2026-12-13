@@ -2,16 +2,16 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import CloseIcon from '@mui/icons-material/Close';
+import YouTubeIcon from '@mui/icons-material/YouTube';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import CloseIcon from '@mui/icons-material/Close';
-import YouTubeIcon from '@mui/icons-material/YouTube';
-import { useState } from 'react';
 import { youtubeRed, youtubeRedHover } from 'lib/tokens';
+import { useState } from 'react';
 
 const PANE_WIDTH = 380;
 

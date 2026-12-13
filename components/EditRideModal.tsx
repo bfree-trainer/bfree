@@ -2,13 +2,14 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import React, { useState } from 'react';
 import Grid from '@mui/material/Grid';
 import TextField from '@mui/material/TextField';
-import { createActivityLog } from 'lib/activity_log';
-import { rideRepository } from 'lib/orm';
-import EditActionButtons from './EditActionButtons';
 import MyModal from 'components/MyModal';
+import type { createActivityLog } from 'lib/activity_log';
+import { rideRepository } from 'lib/orm';
+import type React from 'react';
+import { useState } from 'react';
+import EditActionButtons from './EditActionButtons';
 
 const editModalStyle = {
 	width: '90vw',
@@ -56,7 +57,12 @@ export default function EditModal({
 		>
 			{open && (
 				<Grid item>
-					<form onSubmit={(e) => { e.preventDefault(); onClickSave(); }}>
+					<form
+						onSubmit={(e) => {
+							e.preventDefault();
+							onClickSave();
+						}}
+					>
 						<TextField
 							id="act-name"
 							label="Ride Name"

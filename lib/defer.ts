@@ -8,8 +8,8 @@ class Defer<T> extends Promise<T> {
 }
 
 export default function defer<T>(): Defer<T> {
-	let res;
-	let rej;
+	let res!: Defer<T>['resolve'];
+	let rej!: Defer<T>['reject'];
 	const promise = new Defer<T>((resolve, reject) => {
 		res = resolve;
 		rej = reject;

@@ -41,7 +41,8 @@ npm start
 ### Linting
 
 ```sh
-./node_modules/.bin/eslint .
+npm run lint      # Biome lint + format + import order check
+npm run format    # Apply Biome formatting
 ```
 
 Trainer Emulator Mode

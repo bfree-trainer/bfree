@@ -3,18 +3,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Box from '@mui/material/Box';
-import { styled } from '@mui/material/styles';
 import Container from '@mui/material/Container';
 import Grid from '@mui/material/Grid';
-import { useState, useEffect } from 'react';
+import { styled } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import MyHead from 'components/MyHead';
-import StartButton from 'components/trainer/StartButton';
-import RideSetup, { AutoSplitMode, TrainerResistanceMode } from 'components/ride/FreeRideSetup';
-import PowerResistance, { PowerLimits } from 'components/ride/PowerResistance';
+import RideSetup, { type AutoSplitMode, type TrainerResistanceMode } from 'components/ride/FreeRideSetup';
+import PowerResistance, { type PowerLimits } from 'components/ride/PowerResistance';
 import RollingResistance from 'components/ride/RollingResistance';
 import Title from 'components/Title';
-import Typography from '@mui/material/Typography';
-import { saveSession, loadSession } from 'lib/session_settings';
+import StartButton from 'components/trainer/StartButton';
+import { loadSession, saveSession } from 'lib/session_settings';
+import { useEffect, useState } from 'react';
 
 const SESSION_KEY = 'freeRideSettings';
 const StyledContainer = styled(Container)(({ theme }) => ({}));

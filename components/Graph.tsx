@@ -2,17 +2,17 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { styled } from '@mui/material/styles';
+import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Container from '@mui/material/Container';
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Area } from 'recharts';
-import { getElapsedTimeStr } from 'lib/format';
-import { CurveType } from 'recharts/types/shape/Curve';
-import useContainerMediaQuery, { SizeTo } from 'lib/useContainerMediaQuery';
-import Box from '@mui/material/Box';
+import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
+import { getElapsedTimeStr } from 'lib/format';
 import { chartColors } from 'lib/tokens';
+import useContainerMediaQuery, { SizeTo } from 'lib/useContainerMediaQuery';
+import { Area, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import type { CurveType } from 'recharts/types/shape/Curve';
 
 const PREFIX = 'Graph';
 const classes = {

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { LayerProps, createLayerComponent } from '@react-leaflet/core';
+import { createLayerComponent, type LayerProps } from '@react-leaflet/core';
 import { antPath } from 'leaflet-ant-path';
 
 export interface AntPathProps extends LayerProps {

@@ -2,19 +2,19 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
-import CardActions from '@mui/material/CardActions';
+import type CardActions from '@mui/material/CardActions';
 import CardContent from '@mui/material/CardContent';
 import CircularProgress from '@mui/material/CircularProgress';
+import { green } from '@mui/material/colors';
 import Grid from '@mui/material/Grid';
 import Typography from '@mui/material/Typography';
-import { green } from '@mui/material/colors';
-import SxPropsTheme from 'lib/SxPropsTheme';
 import BatteryLevel from 'components/BatteryLevel';
+import type SxPropsTheme from 'lib/SxPropsTheme';
 import { inlineIconFontSize } from 'lib/tokens';
+import type { ReactNode } from 'react';
 
 const buttonProgressStyle: SxPropsTheme = {
 	color: green[500],

@@ -2,12 +2,12 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import Box from '@mui/material/Box';
 import IconTimelapse from '@mui/icons-material/Timelapse';
+import Box from '@mui/material/Box';
+import RecordCard, { recordFont, recordInlineLabelSx, recordNumberSx } from 'components/record/RecordCard';
 import { getElapsedTimeStr } from 'lib/format';
 import { useGlobalState } from 'lib/global';
 import { smartDistanceUnitFormat } from 'lib/units';
-import RecordCard, { recordFont, recordInlineLabelSx, recordNumberSx } from 'components/record/RecordCard';
 
 function RideStat({ label, value, lapValue }: { label: string; value: string; lapValue: string }) {
 	return (

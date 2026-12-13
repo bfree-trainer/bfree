@@ -2,15 +2,15 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
 import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import { AreaChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Area } from 'recharts';
-import { CourseData } from 'lib/gpx_parser';
+import type { CourseData } from 'lib/gpx_parser';
 import haversine from 'lib/haversine';
-import { metricColors, chartColors } from 'lib/tokens';
+import { chartColors, metricColors } from 'lib/tokens';
 import { smartDistanceUnitFormat } from 'lib/units';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 type ChartPoint = {
 	distance: number;

@@ -5,18 +5,18 @@
 import Box from '@mui/material/Box';
 import Container from '@mui/material/Container';
 import Grid from '@mui/material/Grid';
+import { styled, useTheme } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { useTheme, styled } from '@mui/material/styles';
-import { useEffect, useMemo } from 'react';
 import ExportCard from 'components/ExportCard';
 import MyHead from 'components/MyHead';
 import Title from 'components/Title';
+import type { createActivityLog } from 'lib/activity_log';
 import downloadBlob from 'lib/download_blob';
-import { createActivityLog } from 'lib/activity_log';
-import { rideRepository } from 'lib/orm';
+import { setGlobalState, useGlobalState } from 'lib/global';
 import { getDayPeriod } from 'lib/locale';
-import { useGlobalState, setGlobalState } from 'lib/global';
-import Typography from '@mui/material/Typography';
+import { rideRepository } from 'lib/orm';
+import { useEffect, useMemo } from 'react';
 
 const PREFIX = 'results';
 const classes = {

@@ -13,8 +13,8 @@ export { workoutRepository } from './orm/workout_repository';
 // ---------------------------------------------------------------------------
 
 import type { Rider } from './global';
-import { workoutRepository } from './orm/workout_repository';
 import type { WorkoutScript } from './orm/workout_repository';
+import { workoutRepository } from './orm/workout_repository';
 
 export function getWorkouts(): WorkoutScript[] {
 	return workoutRepository.findAll();

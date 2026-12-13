@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { TrainerMeasurements } from '../measurements';
 import { getGlobalState } from '../global';
+import type { TrainerMeasurements } from '../measurements';
 
 type EmulatorMode = 'basic' | 'power' | 'slope';
 

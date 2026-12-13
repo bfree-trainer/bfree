@@ -4,9 +4,9 @@
 
 'use client';
 import L from 'leaflet';
-import { Marker, Popup } from 'react-leaflet';
-import { ReactNode, useMemo } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { renderToString } from 'react-dom/server';
+import { Marker, Popup } from 'react-leaflet';
 import MarkerIcon from '../../node_modules/leaflet/dist/images/marker-icon.png';
 import MarkerShadow from '../../node_modules/leaflet/dist/images/marker-shadow.png';
 
@@ -45,7 +45,7 @@ export default function MapMarker({
 	return (
 		<Marker
 			position={position}
-			// @ts-ignore
+			// @ts-expect-error
 			icon={resolvedIcon}
 			hidden={hidden}
 		>

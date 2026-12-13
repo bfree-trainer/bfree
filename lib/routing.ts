@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Coord } from './gpx_parser';
+import type { Coord } from './gpx_parser';
 
 /**
  * Get a routed path between two or more waypoints using OSRM with the bicycle

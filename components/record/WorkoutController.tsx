@@ -5,25 +5,25 @@
 import IconResistance from '@mui/icons-material/FitnessCenter';
 import Typography from '@mui/material/Typography';
 import RecordCard, { recordFont } from 'components/record/RecordCard';
-import { useRouter } from 'next/router';
-import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useGlobalState, getGlobalState, ControlParams } from 'lib/global';
-import createWorkoutRunner, { RunnerResponse } from 'lib/workout_runner';
-import { workoutRepository } from 'lib/orm';
-import { LapTriggerMethod } from 'lib/activity_log';
-import {
-	stdBikeFrontalArea,
-	stdBikeDragCoefficient,
-	rollingResistanceCoeff,
-	calcWindResistanceCoeff,
-} from 'lib/virtual_params';
+import type { LapTriggerMethod } from 'lib/activity_log';
+import { type ControlParams, getGlobalState, useGlobalState } from 'lib/global';
+import { getDayPeriod } from 'lib/locale';
 import {
 	getCyclingCadenceMeasurement,
 	getCyclingPowerMeasurement,
 	getCyclingSpeedMeasurement,
 	getHeartRateMeasurement,
 } from 'lib/measurements';
-import { getDayPeriod } from 'lib/locale';
+import { workoutRepository } from 'lib/orm';
+import {
+	calcWindResistanceCoeff,
+	rollingResistanceCoeff,
+	stdBikeDragCoefficient,
+	stdBikeFrontalArea,
+} from 'lib/virtual_params';
+import createWorkoutRunner, { type RunnerResponse } from 'lib/workout_runner';
+import { useRouter } from 'next/router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 export default function WorkoutController({
 	setMeta,
@@ -78,8 +78,8 @@ export default function WorkoutController({
 
 		const { id: workoutId, type: rideType } = router.query;
 		if (router.isReady && rideType === 'workout' && typeof workoutId === 'string') {
-			let prevType;
-			let prevValue;
+			let prevType: 'basicLoad' | 'power' | 'slope' | undefined;
+			let prevValue: number | undefined;
 			setWorkoutRunner((prevRunner) => {
 				if (prevRunner) {
 					// Hopefully we'll never end up doing this because this

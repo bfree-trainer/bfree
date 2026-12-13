@@ -5,10 +5,10 @@
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Typography from '@mui/material/Typography';
-import { ReactNode } from 'react';
-import SxPropsTheme from 'lib/SxPropsTheme';
 import Title from 'components/Title';
+import type SxPropsTheme from 'lib/SxPropsTheme';
 import { recordBottomBarHeight, recordCardBorder, recordCardRadius } from 'lib/tokens';
+import type { ReactNode } from 'react';
 
 /*
  * Ride recording screen layout.

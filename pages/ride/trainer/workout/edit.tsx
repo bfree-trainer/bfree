@@ -2,9 +2,6 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useRouter } from 'next/router';
-import { useState, useEffect } from 'react';
-import dynamic from 'next/dynamic';
 import Box from '@mui/material/Box';
 import Container from '@mui/material/Container';
 import Grid from '@mui/material/Grid';
@@ -14,6 +11,9 @@ import Title from 'components/Title';
 import WorkoutScriptEditor from 'components/trainer/WorkoutScriptEditor';
 import { workoutRepository } from 'lib/orm';
 import scriptExample from 'lib/workouts/workout_script_example';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/router';
+import { useEffect, useState } from 'react';
 
 const WorkoutPreviewModal = dynamic(() => import('components/trainer/WorkoutPreview'), { ssr: false });
 
@@ -28,6 +28,7 @@ export default function RideWorkoutEdit() {
 	const [workoutScript, setWorkoutScript] = useState(scriptExample);
 	const [showPreview, setShowPreview] = useState(false);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: intentionally limited deps (carried over from ESLint).
 	useEffect(() => {
 		if (!router.isReady) return;
 
@@ -42,7 +43,7 @@ export default function RideWorkoutEdit() {
 				console.log(`Loaded workout script: ${id}`);
 			}
 		}
-	}, [router.isReady, id]); // eslint-disable-line react-hooks/exhaustive-deps
+	}, [router.isReady, id]);
 
 	const onClickSave = (name: string, notes: string) => {
 		workoutRepository

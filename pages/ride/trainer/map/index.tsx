@@ -4,12 +4,12 @@
 
 import Box from '@mui/material/Box';
 import Container from '@mui/material/Container';
-import { useState } from 'react';
-import MyHead from 'components/MyHead';
-import Title from 'components/Title';
 import Typography from '@mui/material/Typography';
+import MyHead from 'components/MyHead';
 import RoutePlannerPanel from 'components/RoutePlannerPanel';
+import Title from 'components/Title';
 import StartButton from 'components/trainer/StartButton';
+import { useState } from 'react';
 
 export default function RideMap() {
 	const [editMode, setEditMode] = useState(false);

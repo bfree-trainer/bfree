@@ -3,15 +3,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 'use client';
-import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import Box from '@mui/material/Box';
-import IconButton from '@mui/material/IconButton';
 import FullscreenIcon from '@mui/icons-material/Fullscreen';
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
+import Box from '@mui/material/Box';
+import IconButton from '@mui/material/IconButton';
 import { useTheme } from '@mui/material/styles';
-import { Polyline, useMap } from 'react-leaflet';
-import { createActivityLog } from 'lib/activity_log';
 import OpenStreetMap from 'components/map/OpenStreetMap';
+import type { createActivityLog } from 'lib/activity_log';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { Polyline, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 
 const COMPACT_HEIGHT = 'clamp(150px, 25vw, 200px)';
