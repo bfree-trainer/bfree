@@ -23,6 +23,8 @@ import {
 	useGlobalState,
 } from 'lib/global';
 import { type TrainerMeasurements, useHeartRateMeasurement } from 'lib/measurements';
+import Image from 'next/image';
+import Link from 'next/link';
 import { useRouter } from 'next/router';
 import React, { type ReactNode, useState } from 'react';
 import BatteryLevel from './BatteryLevel';
@@ -58,6 +60,14 @@ function BackButton({ disable, onClick }: { disable: boolean; onClick?: (e?: Rea
 				&larr;
 			</Typography>
 		</IconButton>
+	);
+}
+
+function HomeLogo() {
+	return (
+		<Link href="/" aria-label="Bfree home" style={{ display: 'flex', alignItems: 'center', marginRight: 12 }}>
+			<Image src="/icon-192x192.png" alt="" width={32} height={32} priority />
+		</Link>
 	);
 }
 
@@ -273,6 +283,7 @@ export default function Title({
 			<AppBar position="fixed" elevation={0} sx={{ left: 0, width: '100%' }}>
 				<Toolbar>
 					<BackButton disable={disableBack} onClick={goBack} />
+					<HomeLogo />
 					<Typography variant="h6" noWrap component="div">
 						{children}
 					</Typography>

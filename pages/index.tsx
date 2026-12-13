@@ -64,7 +64,10 @@ export default function Home() {
 				py={2}
 				display="flex"
 				justifyContent="center"
+				alignItems="center"
+				gap={1}
 			>
+				<Image src="/icon-192x192.png" alt="" width={20} height={20} />
 				<b>Bfree</b>&nbsp;2026
 			</Box>
 		</Container>
