@@ -2,131 +2,72 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import Card from '@mui/material/Card';
-import CardContent from '@mui/material/CardContent';
-import CardHeader from '@mui/material/CardHeader';
-import Container from '@mui/material/Container';
-import Grid from '@mui/material/Grid';
 import IconCadence from '@mui/icons-material/FlipCameraAndroid';
 import IconHeart from '@mui/icons-material/Favorite';
 import IconPower from '@mui/icons-material/OfflineBolt';
 import IconSpeed from '@mui/icons-material/Speed';
-import Typography from '@mui/material/Typography';
-import useMediaQuery from '@mui/material/useMediaQuery';
-import { useTheme, styled } from '@mui/material/styles';
 import { Measurement, CscMeasurements, HrmMeasurements, useMeasurementByType } from 'lib/measurements';
-import SxPropsTheme from 'lib/SxPropsTheme';
-import { ReactElement, useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { UnitConv, speedUnitConv } from 'lib/units';
 import { useGlobalState } from 'lib/global';
-import { metricColors, inlineIconFontSize, recordCardMinHeight } from 'lib/tokens';
-import { visuallyHidden } from '@mui/utils';
-
-const PREFIX = 'MeasurementCard';
-
-const classes = {
-	cardHeader: `${PREFIX}-cardHeader`,
-	card: `${PREFIX}-card`,
-	valuesTable: `${PREFIX}-valuesTable`,
-	header: `${PREFIX}-header`,
-	value: `${PREFIX}-value`,
-	unit: `${PREFIX}-unit`,
-};
-
-const StyledGrid = styled(Grid)(({ theme }) => ({
-	[`& .${classes.cardHeader}`]: {
-		padding: 2,
-	},
-
-	[`& .${classes.card}`]: {
-		minHeight: recordCardMinHeight,
-	},
-
-	[`& .${classes.valuesTable}`]: {
-		border: 0,
-		width: '100%',
-		borderCollapse: 'collapse',
-		borderSpacing: 0,
-		borderWidth: 0,
-	},
-
-	[`& .${classes.header}`]: {
-		textAlign: 'left',
-		fontWeight: 'bold',
-	},
-
-	[`& .${classes.value}`]: {
-		width: '10em',
-		maxWidth: '10em',
-		textAlign: 'right',
-		overflow: 'hidden',
-		textOverflow: 'ellipsis',
-		whiteSpace: 'nowrap',
-	},
-
-	[`& .${classes.unit}`]: {
-		textAlign: 'left',
-	},
-}));
+import { metricColors } from 'lib/tokens';
+import RecordCard, { RecordCardSize, RecordStatTable } from 'components/record/RecordCard';
 
 type DisplayValue = {
 	value: number;
 	unit: string;
 };
 
-export {};
-
-const iconStyle: SxPropsTheme = {
-	fontSize: inlineIconFontSize,
+type ContentSpec = {
+	title: string;
+	icon: React.ElementType;
+	ribbonColor?: string;
+	fn: (m: any) => DisplayValue;
+	digits: number;
 };
 
-function getContentByType(classes, minimal: boolean, speedUnit: UnitConv[''], type: Measurement) {
-	/* eslint-disable react/jsx-key */
-	const contentByType: { [K in Measurement]: [ReactElement, (m: any) => DisplayValue, number] } = {
-		cycling_cadence: [
-			<span>
-				<IconCadence sx={iconStyle} /> {minimal ? <span style={visuallyHidden}>Cadence</span> : 'Cadence'}
-			</span>,
-			(m: CscMeasurements) => ({ value: m ? m.cadence : NaN, unit: 'RPM' }),
-			0,
-		],
-		cycling_power: [
-			<span>
-				<IconPower sx={iconStyle} /> {minimal ? <span style={visuallyHidden}>Power</span> : 'Power'}
-			</span>,
-			(m: any) => ({ value: m ? m.power : NaN, unit: 'W' }),
-			0,
-		],
-		cycling_speed: [
-			<span>
-				<IconSpeed sx={iconStyle} /> {minimal ? <span style={visuallyHidden}>Speed</span> : 'Speed'}
-			</span>,
-			(m: CscMeasurements) => ({ value: m && m.speed ? speedUnit.convTo(m.speed) : NaN, unit: speedUnit.name }),
-			1,
-		],
-		heart_rate: [
-			<span>
-				<IconHeart sx={iconStyle} /> {minimal ? <span style={visuallyHidden}>Heart Rate</span> : 'Heart Rate'}
-			</span>,
-			(m: HrmMeasurements) => ({ value: m ? m.heartRate : NaN, unit: 'BPM' }),
-			1,
-		],
+function getContentByType(speedUnit: UnitConv[''], type: Measurement): ContentSpec {
+	const contentByType: { [K in Measurement]: ContentSpec } = {
+		cycling_cadence: {
+			title: 'Cadence',
+			icon: IconCadence,
+			fn: (m: CscMeasurements) => ({ value: m ? m.cadence : NaN, unit: 'RPM' }),
+			digits: 0,
+		},
+		cycling_power: {
+			title: 'Power',
+			icon: IconPower,
+			ribbonColor: metricColors.power,
+			fn: (m: any) => ({ value: m ? m.power : NaN, unit: 'W' }),
+			digits: 0,
+		},
+		cycling_speed: {
+			title: 'Speed',
+			icon: IconSpeed,
+			ribbonColor: metricColors.speed,
+			fn: (m: CscMeasurements) => ({ value: m && m.speed ? speedUnit.convTo(m.speed) : NaN, unit: speedUnit.name }),
+			digits: 1,
+		},
+		heart_rate: {
+			title: 'Heart Rate',
+			icon: IconHeart,
+			ribbonColor: metricColors.heartRate,
+			fn: (m: HrmMeasurements) => ({ value: m ? m.heartRate : NaN, unit: 'BPM' }),
+			digits: 1,
+		},
 	};
-	/* eslint-enable react/jsx-key */
 
 	return contentByType[type];
 }
 
-export default function MeasurementCard({ type, ribbonColor }: { type: Measurement; ribbonColor?: string }) {
-	const theme = useTheme();
-	const isBreakpoint = useMediaQuery(theme.breakpoints.up('md'));
+export default function MeasurementCard({ type, size }: { type: Measurement; size?: RecordCardSize }) {
 	const speedUnit = speedUnitConv[useGlobalState('unitSpeed')[0]];
 	const maxHr = useGlobalState('rider')[0].heartRate.max; // TODO Avoid having this for every meas
 	const [lapReset] = useGlobalState('lapResetsAgg');
 	const [lapTime] = useGlobalState('elapsedLapTime');
-	const [title, fn, digits] = useMemo(
-		() => getContentByType(classes, !isBreakpoint, speedUnit, type),
-		[isBreakpoint, speedUnit, type]
+	const { title, icon, ribbonColor, fn, digits } = useMemo(
+		() => getContentByType(speedUnit, type),
+		[speedUnit, type]
 	);
 	const m = useMeasurementByType(type);
 	const { value, unit } = fn(m);
@@ -166,63 +107,38 @@ export default function MeasurementCard({ type, ribbonColor }: { type: Measureme
 		});
 	}, [fn, m, lapReset && lapTime == 0, setAgg]);
 
+	const fmt = (v: number) => (Number.isNaN(v) ? '--' : v.toFixed(digits));
+
 	return (
-		<StyledGrid item xs={12} sm={6} md={4}>
-			<Card
-				variant="outlined"
-				sx={
-					type === 'heart_rate' && value > maxHr // TODO Could be more generic
-						? {
-								animation: 'blinker 1s linear infinite',
-								'@keyframes blinker': {
-									'50%': {
-										backgroundColor: metricColors.heartRate,
-									},
-								},
-								'@media (prefers-reduced-motion: reduce)': {
-									animation: 'none',
+		<RecordCard
+			title={title}
+			icon={icon}
+			ribbonColor={ribbonColor}
+			size={size}
+			cardSx={
+				type === 'heart_rate' && value > maxHr // TODO Could be more generic
+					? {
+							animation: 'blinker 1s linear infinite',
+							'@keyframes blinker': {
+								'50%': {
 									backgroundColor: metricColors.heartRate,
 								},
-							}
-						: undefined
-				}
-			>
-				<CardHeader className={`${classes.cardHeader} ${ribbonColor || ''}`} />
-				<CardContent className={classes.card}>
-					<Typography gutterBottom variant="h5" component="h2">
-						{title}
-					</Typography>
-					<Container>
-						<table className={classes.valuesTable}>
-							<tbody>
-								<tr>
-									<th className={classes.header} scope="row">
-										Current:
-									</th>
-									<td className={classes.value}>
-										{Number.isNaN(value) ? '--' : value.toFixed(digits)}
-									</td>
-									<td className={classes.unit}>{unit}</td>
-								</tr>
-								<tr>
-									<th className={classes.header} scope="row">
-										Avg:
-									</th>
-									<td className={classes.value}>{avg.toFixed(digits)}</td>
-									<td className={classes.unit}></td>
-								</tr>
-								<tr>
-									<th className={classes.header} scope="row">
-										Max:
-									</th>
-									<td className={classes.value}>{Number.isNaN(max) ? '--' : max.toFixed(digits)}</td>
-									<td className={classes.unit}></td>
-								</tr>
-							</tbody>
-						</table>
-					</Container>
-				</CardContent>
-			</Card>
-		</StyledGrid>
+							},
+							'@media (prefers-reduced-motion: reduce)': {
+								animation: 'none',
+								backgroundColor: metricColors.heartRate,
+							},
+						}
+					: undefined
+			}
+		>
+			<RecordStatTable
+				rows={[
+					{ label: 'Current:', value: fmt(value), unit },
+					{ label: 'Avg:', value: avg.toFixed(digits) },
+					{ label: 'Max:', value: fmt(max) },
+				]}
+			/>
+		</RecordCard>
 	);
 }

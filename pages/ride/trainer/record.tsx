@@ -6,8 +6,7 @@ import Box from '@mui/material/Box';
 import Container from '@mui/material/Container';
 import DefaultErrorPage from 'next/error';
 import Grid from '@mui/material/Grid';
-import useMediaQuery from '@mui/material/useMediaQuery';
-import { useTheme, styled } from '@mui/material/styles';
+import { styled } from '@mui/material/styles';
 import { useRouter } from 'next/router';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import FlightRecorder from 'components/record/FlightRecorder';
@@ -27,7 +26,7 @@ import { useGlobalState, ControlParams, setGlobalState } from 'lib/global';
 import { PowerLimits } from 'components/ride/PowerResistance';
 import useInterval from 'lib/use-interval';
 import { useHeartRateMeasurement, getCyclingSpeedMeasurement } from 'lib/measurements';
-import DataGraph, { measurementColors } from 'components/DataGraph';
+import DataGraph from 'components/DataGraph';
 import { parseXmlText } from 'lib/xml_parser';
 import { gpxDocument2obj } from 'lib/gpx_parser';
 import {
@@ -54,25 +53,10 @@ if (EMULATOR_ENABLED) {
 const PREFIX = 'record';
 
 const classes = {
-	colorPower: `${PREFIX}-colorPower`,
-	colorSpeed: `${PREFIX}-colorSpeed`,
-	colorHeartRate: `${PREFIX}-colorHeartRate`,
 	pauseStopwatch: `${PREFIX}-pauseStopwatch`,
 };
 
 const StyledContainer = styled(Container)(({ theme }) => ({
-	[`& .${classes.colorPower}`]: {
-		background: measurementColors[1],
-	},
-
-	[`& .${classes.colorSpeed}`]: {
-		background: measurementColors[2],
-	},
-
-	[`& .${classes.colorHeartRate}`]: {
-		background: measurementColors[0],
-	},
-
 	[`& .${classes.pauseStopwatch}`]: {
 		textAlign: 'center',
 	},
@@ -92,8 +76,6 @@ function DataGraphCard() {
 
 function FreeRideDashboard() {
 	const router = useRouter();
-	const theme = useTheme();
-	const isBreakpoint = useMediaQuery(theme.breakpoints.up('md'));
 	const [logger] = useGlobalState('currentActivityLog');
 	const { resistance } = router.query;
 	const rollingResistance = Number(router.query.rollingResistance);
@@ -110,7 +92,7 @@ function FreeRideDashboard() {
 		<Box>
 			<Title disableBack={true}>Free Ride</Title>
 
-			<Grid container direction="row" alignItems="center" spacing={2}>
+			<Grid container spacing={2}>
 				<Ride />
 				{logger ? (
 					<ResistanceControl
@@ -121,14 +103,10 @@ function FreeRideDashboard() {
 				) : (
 					<DummyCard />
 				)}
-				{isBreakpoint
-					? [
-							<MeasurementCard type="cycling_cadence" key="1" />,
-							<MeasurementCard type="cycling_speed" ribbonColor={classes.colorSpeed} key="2" />,
-							<MeasurementCard type="cycling_power" ribbonColor={classes.colorPower} key="3" />,
-							<MeasurementCard type="heart_rate" ribbonColor={classes.colorHeartRate} key="4" />,
-						]
-					: ''}
+				<MeasurementCard type="cycling_cadence" />
+				<MeasurementCard type="cycling_speed" />
+				<MeasurementCard type="cycling_power" />
+				<MeasurementCard type="heart_rate" />
 				<DataGraphCard />
 			</Grid>
 		</Box>
@@ -158,13 +136,13 @@ function WorkoutDashboard({
 		<Box>
 			<Title disableBack={true}>Workout</Title>
 
-			<Grid container direction="row" alignItems="center" spacing={2}>
+			<Grid container spacing={2}>
 				<Ride />
 				{logger ? <WorkoutController setMeta={setMeta} doSplit={doSplit} endRide={endRide} /> : <DummyCard />}
 				<MeasurementCard type="cycling_cadence" />
-				<MeasurementCard type="cycling_speed" ribbonColor={classes.colorSpeed} />
-				<MeasurementCard type="cycling_power" ribbonColor={classes.colorPower} />
-				<MeasurementCard type="heart_rate" ribbonColor={classes.colorHeartRate} />
+				<MeasurementCard type="cycling_speed" />
+				<MeasurementCard type="cycling_power" />
+				<MeasurementCard type="heart_rate" />
 				<DataGraphCard />
 			</Grid>
 		</Box>
@@ -395,7 +373,7 @@ function VirtualRideDashboard() {
 						},
 					}}
 				>
-					<Ride />
+					<Ride size={{ xs: 6, md: 4 }} />
 					<MeasurementCard type="cycling_cadence" />
 				</Grid>
 			</Box>
@@ -421,9 +399,9 @@ function VirtualRideDashboard() {
 						},
 					}}
 				>
-					<MeasurementCard type="cycling_speed" ribbonColor={classes.colorSpeed} />
-					<MeasurementCard type="cycling_power" ribbonColor={classes.colorPower} />
-					<MeasurementCard type="heart_rate" ribbonColor={classes.colorHeartRate} />
+					<MeasurementCard type="cycling_speed" />
+					<MeasurementCard type="cycling_power" />
+					<MeasurementCard type="heart_rate" />
 				</Grid>
 			</Box>
 		</Box>

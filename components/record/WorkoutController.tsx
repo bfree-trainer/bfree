@@ -2,13 +2,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import Card from '@mui/material/Card';
-import { styled } from '@mui/material/styles';
-import CardContent from '@mui/material/CardContent';
-import Container from '@mui/material/Container';
 import IconResistance from '@mui/icons-material/FitnessCenter';
-import Grid from '@mui/material/Grid';
 import Typography from '@mui/material/Typography';
+import RecordCard from 'components/record/RecordCard';
 import { useRouter } from 'next/router';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useGlobalState, getGlobalState, ControlParams } from 'lib/global';
@@ -28,29 +24,6 @@ import {
 	getHeartRateMeasurement,
 } from 'lib/measurements';
 import { getDayPeriod } from 'lib/locale';
-import { recordCardMinHeight, inlineIconFontSize } from 'lib/tokens';
-
-const PREFIX = 'WorkoutController';
-
-const classes = {
-	inlineIcon: `${PREFIX}-inlineIcon`,
-	stopwatchCard: `${PREFIX}-stopwatchCard`,
-	value: `${PREFIX}-value`,
-};
-
-const StyledGrid = styled(Grid)(({ theme }) => ({
-	[`& .${classes.inlineIcon}`]: {
-		fontSize: inlineIconFontSize,
-	},
-
-	[`& .${classes.stopwatchCard}`]: {
-		minHeight: recordCardMinHeight,
-	},
-
-	[`& .${classes.value}`]: {
-		float: 'right',
-	},
-}));
 
 export default function WorkoutController({
 	setMeta,
@@ -229,17 +202,8 @@ export default function WorkoutController({
 
 	/* TODO Show the actual workout stats */
 	return (
-		<StyledGrid item xs={12} sm={6} md={4}>
-			<Card variant="outlined">
-				<CardContent className={classes.stopwatchCard}>
-					<Typography gutterBottom variant="h5" component="h2">
-						<IconResistance className={classes.inlineIcon} /> Workout
-					</Typography>
-					<Container>
-						<p>{message}</p>
-					</Container>
-				</CardContent>
-			</Card>
-		</StyledGrid>
+		<RecordCard title="Workout" icon={IconResistance} size={{ xs: 12, md: 4 }}>
+			<Typography variant="body1">{message}</Typography>
+		</RecordCard>
 	);
 }
