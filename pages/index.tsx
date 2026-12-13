@@ -13,7 +13,7 @@ import bfreeImg from 'public/images/bfree.jpg';
 
 export default function Home() {
 	return (
-		<Container maxWidth="md">
+		<Container maxWidth="md" sx={{ pb: 6 }}>
 			<MyHead title="Cycling App" />
 			<Box
 				sx={{ width: '100%', height: { xs: '100vh', md: '764px' }, left: '0px', top: '0px' }}
@@ -32,7 +32,7 @@ export default function Home() {
 					}}
 				/>
 			</Box>
-			<Box position="relative">
+			<Box position="relative" zIndex={1}>
 				<Title disableBack>Bfree</Title>
 				<p>&nbsp;</p>
 
@@ -56,10 +56,12 @@ export default function Home() {
 			</Box>
 
 			<Box
-				sx={{ left: 0, width: '100%' }}
-				position="absolute"
-				bottom="0px"
-				m="auto"
+				position="fixed"
+				left={0}
+				bottom={0}
+				width="100%"
+				zIndex={0}
+				py={2}
 				display="flex"
 				justifyContent="center"
 			>
