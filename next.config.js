@@ -1,5 +1,14 @@
 module.exports = {
 	allowedDevOrigins: ['127.0.0.1', 'localhost'],
+	images: {
+		localPatterns: [
+			// Statically imported images; in dev Turbopack appends a `?ts=`
+			// cache-busting query, which Next 16 rejects by default.
+			{ pathname: '/_next/static/media/**' },
+			// Everything else: no query strings (Next's default).
+			{ pathname: '/**', search: '' },
+		],
+	},
 	env: {
 		// URL of a JSON file listing available virtual ride video clips.
 		// Each entry should conform to the VideoClip type in lib/virtual_video.ts.
