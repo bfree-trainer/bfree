@@ -2,8 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import IconBluetooth from '@mui/icons-material/Bluetooth';
 import IconShowChart from '@mui/icons-material/ShowChart';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Container from '@mui/material/Container';
 import { styled } from '@mui/material/styles';
 import DataGraph from 'components/DataGraph';
@@ -16,6 +18,7 @@ import PauseModal from 'components/record/PauseModal';
 import RecordCard, { RecordCardRow, RecordDashboard } from 'components/record/RecordCard';
 import ResistanceControl, { type Resistance } from 'components/record/ResistanceControl';
 import Ride from 'components/record/Ride';
+import SensorsDialog from 'components/record/SensorsDialog';
 import Stopwatch from 'components/record/Stopwatch';
 import WorkoutController from 'components/record/WorkoutController';
 import YouTubeSidePane from 'components/record/YouTubeSidePane';
@@ -46,7 +49,7 @@ let TrainerEmulatorOverlay: () => JSX.Element | null = () => null;
 if (EMULATOR_ENABLED) {
 	// This dynamic require is intentional: when the env flag is false the
 	// bundler tree-shakes this branch away.
-	TrainerEmulatorOverlay = require('components/TrainerEmulator').TrainerEmulatorOverlay;
+	TrainerEmulatorOverlay = require('components/trainer/TrainerEmulator').TrainerEmulatorOverlay;
 }
 
 const PREFIX = 'record';
@@ -483,6 +486,7 @@ export default function RideRecord() {
 	const [lapDistance, setLapDistance] = useGlobalState('lapDistance');
 	const { heartRate } = useHeartRateMeasurement() ?? { heartRate: 0 };
 	const [rideEnded, setRideEnded] = useState<boolean>(false);
+	const [showSensors, setShowSensors] = useState<boolean>(false);
 	const { title, Dashboard } = useMemo(() => getDashboardConfig(rideType), [rideType]);
 
 	// Prevent screen locking while recording
@@ -560,6 +564,18 @@ export default function RideRecord() {
 		}
 	};
 
+	const sensorsButton = (
+		<Button
+			variant="outlined"
+			size="large"
+			sx={{ mt: 2 }}
+			startIcon={<IconBluetooth />}
+			onClick={() => setShowSensors(true)}
+		>
+			Sensors
+		</Button>
+	);
+
 	if (!title) {
 		return <DefaultErrorPage statusCode={400} />;
 	} else {
@@ -570,6 +586,7 @@ export default function RideRecord() {
 				<FlightRecorder startTime={rideStartTime} activityType={getActivityType(rideType)} />
 				<PauseModal show={ridePaused === -1 && !rideEnded} onClose={continueRide}>
 					<p id="pause-modal-description">Tap outside of this area to start the ride.</p>
+					{sensorsButton}
 				</PauseModal>
 				<PauseModal show={ridePaused > 0} onClose={continueRide}>
 					<p id="pause-modal-description">Tap outside of this area to continue.</p>
@@ -578,12 +595,15 @@ export default function RideRecord() {
 						startTime={ridePaused}
 						isPaused={ridePaused === 0 || ridePaused === -1}
 					/>
+					{sensorsButton}
 				</PauseModal>
 				<RecordActionButtons
 					onClickPause={pauseRide}
 					onClickSplit={handleManualSplit}
 					onClickEnd={handleEndRide}
+					onClickSensors={() => setShowSensors(true)}
 				/>
+				<SensorsDialog open={showSensors} onClose={() => setShowSensors(false)} />
 				<YouTubeSidePane />
 				{EMULATOR_ENABLED && <TrainerEmulatorOverlay />}
 			</StyledContainer>

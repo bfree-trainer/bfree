@@ -56,8 +56,10 @@ export default function Ble({
 	// @ts-expect-error
 	const [btDevice, setBtDevice] = useGlobalState(`btDevice_${globalBtDeviceName}`);
 	// @ts-expect-error
-	const [_GloblBatteryLevel, setGloblBatteryLevel] = useGlobalState(`batt_${globalBtDeviceName}`);
-	const [batteryLevel, setBatteryLevel] = useState(-1);
+	const [globalBatteryLevel, setGloblBatteryLevel] = useGlobalState(`batt_${globalBtDeviceName}`);
+	// Start from the last known level so a remounted card (e.g. the in-ride
+	// sensors dialog) shows the battery of an already paired device.
+	const [batteryLevel, setBatteryLevel] = useState<number>(btDevice ? (globalBatteryLevel ?? -1) : -1);
 	const [info, setInfo] = useState<InfoMessage>(pairedWithMessage(btDevice));
 
 	const unpairDevice = () => {
