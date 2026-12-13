@@ -15,6 +15,36 @@ const TACX_FEC_CHARACTERISTIC_RX = '6e40fec3-b5a3-f393-e0a9-e50e24dcca9e';
 
 const ANT_TIMEOUT = 10 * 1000;
 
+// How long to wait for a page 71 (Command Status) ack to a control page before
+// giving up on it and letting the next control command through.
+const CONTROL_ACK_TIMEOUT = 2 * 1000;
+// How many times to re-request the command status while the FE-C reports the
+// command as pending or still reports an older command.
+const CONTROL_ACK_MAX_TRIES = 5;
+const CONTROL_ACK_RETRY_DELAY = 250;
+
+// Control pages that are acked with page 71.
+type ControlPageNumber = 48 | 49 | 50 | 51;
+
+// Page 71 last command status values.
+export const CommandStatus = {
+	Pass: 0,
+	Fail: 1,
+	NotSupported: 2,
+	Rejected: 3,
+	Pending: 4,
+	Uninitialized: 255,
+} as const;
+
+export type CommandStatusPage = {
+	lastCommandReceived: number;
+	lastCommandSeq: number;
+	lastCommandStatus: number;
+	[k: string]: number;
+};
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 function calcChecksum(buf: DataView) {
 	let checksum = 0;
 
@@ -77,7 +107,7 @@ export async function createSmartTrainerController(
 		'81': [],
 	};
 
-	const deferResponse = (page: PageNumber) => {
+	const deferResponse = (page: PageNumber, timeout: number = ANT_TIMEOUT) => {
 		const deferredResponse = defer();
 
 		pageReqQueue[page].push(deferredResponse);
@@ -88,7 +118,7 @@ export async function createSmartTrainerController(
 				pageReqQueue[page].splice(i, 1);
 				deferredResponse.reject(new Error('Request timed out'));
 			}
-		}, ANT_TIMEOUT);
+		}, timeout);
 
 		return deferredResponse;
 	};
@@ -120,6 +150,104 @@ export async function createSmartTrainerController(
 		},
 	};
 
+	/*
+	 * Control commands (pages 48-51) are serialized: a new control page is only
+	 * written once the trainer has acknowledged the previous one with page 71
+	 * (Command Status), or once the ack has timed out. While a command is in
+	 * flight only the latest command per page is kept queued; older queued
+	 * commands of the same page are superseded since sending them would be
+	 * pointless.
+	 */
+	type ControlCmd = {
+		page: ControlPageNumber;
+		buf: ArrayBuffer;
+		resolve: (status: CommandStatusPage | null) => void;
+		reject: (err: Error) => void;
+	};
+	const controlQueue: ControlCmd[] = [];
+	let controlBusy = false;
+	let closed = false;
+
+	const requestCommandStatus = async (timeout: number): Promise<CommandStatusPage> => {
+		// Reuses the generic page request mechanism (page 70 -> page 71).
+		return (await sendPageReq(71, timeout)) as CommandStatusPage;
+	};
+
+	const waitControlAck = async (page: ControlPageNumber): Promise<CommandStatusPage | null> => {
+		const deadline = Date.now() + CONTROL_ACK_TIMEOUT;
+
+		for (let i = 0; i < CONTROL_ACK_MAX_TRIES && !closed; i++) {
+			const timeLeft = deadline - Date.now();
+			if (timeLeft <= 0) break;
+
+			let status: CommandStatusPage;
+			try {
+				status = await requestCommandStatus(timeLeft);
+			} catch {
+				break; // Timed out
+			}
+
+			if (status.lastCommandReceived === page && status.lastCommandStatus !== CommandStatus.Pending) {
+				return status;
+			}
+			// Either still pending or the trainer hasn't processed our command yet.
+			await sleep(CONTROL_ACK_RETRY_DELAY);
+		}
+
+		return null;
+	};
+
+	const processControlQueue = async () => {
+		if (controlBusy) return;
+		controlBusy = true;
+
+		try {
+			let cmd: ControlCmd | undefined;
+			while ((cmd = controlQueue.shift()) && !closed) {
+				try {
+					await txCharacteristic.writeValue(cmd.buf);
+					const status = await waitControlAck(cmd.page);
+
+					if (!status) {
+						console.warn(`No ack received for control page ${cmd.page}`);
+						cmd.resolve(null);
+					} else if (status.lastCommandStatus === CommandStatus.Pass) {
+						cmd.resolve(status);
+					} else {
+						cmd.reject(
+							new Error(`Control page ${cmd.page} not accepted (status: ${status.lastCommandStatus})`)
+						);
+					}
+				} catch (err) {
+					cmd.reject(err instanceof Error ? err : new Error(String(err)));
+				}
+			}
+		} finally {
+			controlBusy = false;
+		}
+	};
+
+	/**
+	 * Queue a control page to be sent to the trainer.
+	 * Resolves with the page 71 command status once the trainer has accepted the
+	 * command, `null` if the ack timed out or the command was superseded by a
+	 * newer command of the same page; rejects if the trainer rejected it.
+	 */
+	const sendControl = (page: ControlPageNumber, buf: ArrayBuffer): Promise<CommandStatusPage | null> => {
+		if (closed) return Promise.reject(new Error('Trainer controller closed'));
+
+		return new Promise((resolve, reject) => {
+			const i = controlQueue.findIndex((c) => c.page === page);
+			if (i > -1) {
+				// Superseded
+				controlQueue[i].resolve(null);
+				controlQueue.splice(i, 1);
+			}
+			controlQueue.push({ page, buf, resolve, reject });
+			processControlQueue();
+		});
+	};
+
 	const sendBasicResistance = async (value: number) => {
 		const buf = new ArrayBuffer(13);
 		const msg = new DataView(buf);
@@ -142,7 +270,7 @@ export async function createSmartTrainerController(
 		// Checksum
 		msg.setUint8(12, calcChecksum(msg));
 
-		await txCharacteristic.writeValue(buf);
+		return await sendControl(48, buf);
 	};
 
 	const sendTargetPower = async (value: number) => {
@@ -167,7 +295,7 @@ export async function createSmartTrainerController(
 		// Checksum
 		msg.setUint8(12, calcChecksum(msg));
 
-		await txCharacteristic.writeValue(buf);
+		return await sendControl(49, buf);
 	};
 
 	const sendWindResistance = async (windResistanceCoeff: number, windSpeed: number, draftingFactor: number) => {
@@ -194,7 +322,7 @@ export async function createSmartTrainerController(
 		// Checksum
 		msg.setUint8(12, calcChecksum(msg));
 
-		await txCharacteristic.writeValue(buf);
+		return await sendControl(50, buf);
 	};
 
 	// Send slope.
@@ -226,7 +354,7 @@ export async function createSmartTrainerController(
 		// Checksum
 		msg.setUint8(12, calcChecksum(msg));
 
-		await txCharacteristic.writeValue(buf);
+		return await sendControl(51, buf);
 	};
 
 	const sendUserConfiguration = async ({
@@ -341,7 +469,7 @@ export async function createSmartTrainerController(
 		await txCharacteristic.writeValue(buf);
 	};
 
-	const sendPageReq = async (page: PageNumber) => {
+	const sendPageReq = async (page: PageNumber, timeout: number = ANT_TIMEOUT) => {
 		const buf = new ArrayBuffer(13);
 		const msg = new DataView(buf);
 
@@ -361,7 +489,7 @@ export async function createSmartTrainerController(
 		// Checksum
 		msg.setUint8(12, calcChecksum(msg));
 
-		const deferredResponse = deferResponse(page);
+		const deferredResponse = deferResponse(page, timeout);
 		await txCharacteristic.writeValue(buf);
 		return await deferredResponse;
 	};
@@ -631,48 +759,52 @@ export async function createSmartTrainerController(
 			const lastCommandReceived = value.getUint8(offset + 1);
 			const lastCommandSeq = value.getUint8(offset + 2);
 			const lastCommandStatus = value.getUint8(offset + 3);
+			const common = {
+				lastCommandReceived,
+				lastCommandSeq,
+				lastCommandStatus,
+			};
+
 			if (lastCommandReceived === 48) {
 				// FE basic resistance
-				const setResistanceAck = value.getUint8(offset + 7) / 2;
+				const setResistanceAck = value.getUint8(offset + 7) * 0.5; // %
 
 				pageData = {
-					lastCommandSeq,
-					lastCommandStatus,
+					...common,
 					setResistanceAck,
 				};
 			} else if (lastCommandReceived === 49) {
 				// FE target power
-				const targetPowerAck = (value.getUint8(offset + 6) >> 2) | (value.getUint8(offset + 7) << 6);
+				const targetPowerAck = (value.getUint8(offset + 6) | (value.getUint8(offset + 7) << 8)) * 0.25; // W
 
 				pageData = {
-					lastCommandSeq,
-					lastCommandStatus,
+					...common,
 					targetPowerAck,
 				};
 			} else if (lastCommandReceived === 50) {
 				// Wind resistance
-				const windResistanceAck = value.getUint8(offset + 5) * 0.01;
-				const windSpeedAck = value.getUint8(offset + 6);
-				const draftingFactorAck = value.getUint8(offset + 7);
+				const windResistanceAck = value.getUint8(offset + 5) * 0.01; // kg/m
+				const windSpeedAck = value.getUint8(offset + 6) - 127; // km/h
+				const draftingFactorAck = value.getUint8(offset + 7) * 0.01;
 
 				pageData = {
-					lastCommandSeq,
-					lastCommandStatus,
+					...common,
 					windResistanceAck,
 					windSpeedAck,
 					draftingFactorAck,
 				};
 			} else if (lastCommandReceived === 51) {
 				// Track resistance
-				const setGradeAck = (value.getUint8(5) | (value.getUint8(6) << 8)) * 0.01;
-				const setRollingResistanceAck = value.getUint8(7);
+				const setGradeAck = (value.getUint8(offset + 5) | (value.getUint8(offset + 6) << 8)) * 0.01 - 200; // %
+				const setRollingResistanceAck = value.getUint8(offset + 7) * 0.00005;
 
 				pageData = {
-					lastCommandSeq,
-					lastCommandStatus,
+					...common,
 					setGradeAck,
 					setRollingResistanceAck,
 				};
+			} else {
+				pageData = common;
 			}
 		} else if (pageNumber === 80) {
 			// Manufacturer ID
@@ -728,6 +860,8 @@ export async function createSmartTrainerController(
 		rxCharacteristic,
 		startNotifications: () => rxCharacteristic.startNotifications(),
 		cleanup: () => {
+			closed = true;
+			controlQueue.splice(0).forEach((cmd) => cmd.reject(new Error('Trainer controller closed')));
 			rxCharacteristic.removeEventListener('characteristicvaluechanged', rxListener);
 			rxCharacteristic.stopNotifications().catch(() => {});
 		},
