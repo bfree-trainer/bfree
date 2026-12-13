@@ -2,6 +2,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import RemoveIcon from '@mui/icons-material/Remove';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
@@ -13,18 +16,15 @@ import Divider from '@mui/material/Divider';
 import Grid from '@mui/material/Grid';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
-import RemoveIcon from '@mui/icons-material/Remove';
-import { useState, useEffect } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import MyHead from 'components/MyHead';
 import Title from 'components/Title';
-import { rideRepository } from 'lib/orm';
-import type { RideEntry } from 'lib/orm';
 import { useGlobalState } from 'lib/global';
-import { chartColors, progressBarColors } from 'lib/tokens';
 import { formatMonthLabel } from 'lib/locale';
+import type { RideEntry } from 'lib/orm';
+import { rideRepository } from 'lib/orm';
+import { chartColors, progressBarColors } from 'lib/tokens';
+import { useEffect, useState } from 'react';
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 // ─── Chart color constants ────────────────────────────────────────────────────
 const BAR_COLOR_ACTIVE = progressBarColors.active;

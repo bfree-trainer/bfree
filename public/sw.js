@@ -6,13 +6,7 @@ const CACHE_NAME = 'bfree-v2';
 
 // Assets that are pre-cached when the service worker installs.
 // These cover the app shell so the app loads offline immediately.
-const PRECACHE_URLS = [
-	'/',
-	'/manifest.json',
-	'/favicon.ico',
-	'/icon-192x192.png',
-	'/icon-512x512.png',
-];
+const PRECACHE_URLS = ['/', '/manifest.json', '/favicon.ico', '/icon-192x192.png', '/icon-512x512.png'];
 
 // Install: pre-cache the app shell.
 self.addEventListener('install', (event) => {
@@ -20,7 +14,7 @@ self.addEventListener('install', (event) => {
 		caches
 			.open(CACHE_NAME)
 			.then((cache) => cache.addAll(PRECACHE_URLS))
-			.then(() => self.skipWaiting()),
+			.then(() => self.skipWaiting())
 	);
 });
 
@@ -29,14 +23,8 @@ self.addEventListener('activate', (event) => {
 	event.waitUntil(
 		caches
 			.keys()
-			.then((keys) =>
-				Promise.all(
-					keys
-						.filter((key) => key !== CACHE_NAME)
-						.map((key) => caches.delete(key)),
-				),
-			)
-			.then(() => self.clients.claim()),
+			.then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+			.then(() => self.clients.claim())
 	);
 });
 
@@ -67,9 +55,7 @@ self.addEventListener('fetch', (event) => {
 	const url = new URL(request.url);
 	if (url.pathname.startsWith('/_next/')) return;
 
-	const isNavigation =
-		request.mode === 'navigate' ||
-		request.destination === 'document';
+	const isNavigation = request.mode === 'navigate' || request.destination === 'document';
 
 	if (isNavigation) {
 		// Network-first for HTML pages.
@@ -80,16 +66,10 @@ self.addEventListener('fetch', (event) => {
 					caches
 						.open(CACHE_NAME)
 						.then((cache) => cache.put(request, clone))
-						.catch((err) =>
-							console.error('Failed to cache response:', err),
-						);
+						.catch((err) => console.error('Failed to cache response:', err));
 					return response;
 				})
-				.catch(() =>
-					caches
-						.match(request)
-						.then((cached) => cached || Response.error()),
-				),
+				.catch(() => caches.match(request).then((cached) => cached || Response.error()))
 		);
 	} else {
 		// Stale-while-revalidate for public assets (images, fonts, icons…).
@@ -101,9 +81,7 @@ self.addEventListener('fetch', (event) => {
 					const networkFetch = fetch(request).then((response) => {
 						cache
 							.put(request, response.clone())
-							.catch((err) =>
-								console.error('Failed to update cache:', err),
-							);
+							.catch((err) => console.error('Failed to update cache:', err));
 						return response;
 					});
 					// Always kick off the network request so the cache is kept
@@ -113,8 +91,8 @@ self.addEventListener('fetch', (event) => {
 						return cached;
 					}
 					return networkFetch;
-				}),
-			),
+				})
+			)
 		);
 	}
 });

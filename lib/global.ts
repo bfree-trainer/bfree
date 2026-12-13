@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { createGlobalState } from 'react-hooks-global-state';
-import { BtDevice } from './ble';
-import { createActivityLog } from './activity_log';
-import { CppMeasurements, CscMeasurements, HrmMeasurements, TrainerMeasurements } from './measurements';
+import type { createActivityLog } from './activity_log';
+import type { BtDevice } from './ble';
+import type { CppMeasurements, CscMeasurements, HrmMeasurements, TrainerMeasurements } from './measurements';
 
 export type SensorType =
 	| 'cycling_cadence'
@@ -456,4 +456,4 @@ function addNotification(notification: Omit<AppNotification, 'id'>): void {
 	setGlobalState('pendingNotifications', [...current, { ...notification, id: ++_notificationId }]);
 }
 
-export { useGlobalState, getGlobalState, setGlobalState, saveConfig, importConfig, exportConfig, addNotification };
+export { addNotification, exportConfig, getGlobalState, importConfig, saveConfig, setGlobalState, useGlobalState };

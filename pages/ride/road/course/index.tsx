@@ -2,23 +2,23 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useCallback, useEffect, useState } from 'react';
+import IconDownload from '@mui/icons-material/GetApp';
+import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import Box from '@mui/material/Box';
 import Container from '@mui/material/Container';
 import Paper from '@mui/material/Paper';
-import MyHead from 'components/MyHead';
-import Title from 'components/Title';
 import Typography from '@mui/material/Typography';
-import RoutePlannerPanel from 'components/RoutePlannerPanel';
 import BottomNavi from 'components/BottomNavi';
-import BottomNavigationAction from '@mui/material/BottomNavigationAction';
-import IconDownload from '@mui/icons-material/GetApp';
-import { CourseData, courseData2gpx, courseDistanceM } from 'lib/gpx_parser';
+import MyHead from 'components/MyHead';
+import RoutePlannerPanel from 'components/RoutePlannerPanel';
+import Title from 'components/Title';
 import downloadBlob from 'lib/download_blob';
-import { rideRepository } from 'lib/orm';
-import { useGlobalState } from 'lib/global';
-import { speedUnitConv, smartDistanceUnitFormat } from 'lib/units';
 import { formatDuration } from 'lib/format';
+import { useGlobalState } from 'lib/global';
+import { type CourseData, courseData2gpx, courseDistanceM } from 'lib/gpx_parser';
+import { rideRepository } from 'lib/orm';
+import { smartDistanceUnitFormat, speedUnitConv } from 'lib/units';
+import { useCallback, useEffect, useState } from 'react';
 
 /**
  * Compute average speed in m/s from `road` activities in the past 4 weeks.

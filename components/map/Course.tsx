@@ -2,12 +2,12 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useMemo } from 'react';
-import { useMap, CircleMarker } from 'react-leaflet';
 import AntPath from 'components/map/AntPath';
-import MapWaypoint from './Waypoint';
-import { CourseData, Segment as SegmentType } from 'lib/gpx_parser';
+import type { CourseData, Segment as SegmentType } from 'lib/gpx_parser';
 import { routeColors } from 'lib/tokens';
+import { useEffect, useMemo } from 'react';
+import { CircleMarker, useMap } from 'react-leaflet';
+import MapWaypoint from './Waypoint';
 
 function trackSegmentsToPolylines(segments: SegmentType[]) {
 	return segments.map((seg) => seg.trackpoints.map(({ lat, lon }) => [lat, lon]));

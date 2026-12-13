@@ -29,11 +29,7 @@ export function arrayBufferToBase64(buf: ArrayBuffer): string {
 		// "Uncaught RangeError: Maximum call stack size exceeded"
 		//return window.btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
 		// The following version should work for longer inputs, util it doesn't
-		return window.btoa(
-			new Uint8Array(buf).reduce(function (data, byte) {
-				return data + String.fromCharCode(byte);
-			}, '')
-		);
+		return window.btoa(new Uint8Array(buf).reduce((data, byte) => data + String.fromCharCode(byte), ''));
 	}
 }
 

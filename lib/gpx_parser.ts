@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import haversine from './haversine';
 import { decompressGzip, isGzipFile } from './decompress';
+import haversine from './haversine';
 
 export type Coord = {
 	lat: number;
@@ -221,12 +221,8 @@ export function courseData2gpx(data: CourseData): string {
 
 export function getMapBounds(obj: CourseData) {
 	const points = [
-		...obj.tracks
-			.map(({ segments }) => segments)
-			.flat(1)
-			.map(({ trackpoints }) => trackpoints)
-			.flat(1),
-		...obj.routes.map(({ routepoints }) => routepoints).flat(1),
+		...obj.tracks.flatMap(({ segments }) => segments).flatMap(({ trackpoints }) => trackpoints),
+		...obj.routes.flatMap(({ routepoints }) => routepoints),
 		...obj.waypoints,
 	];
 	const lats = points.map(({ lat }) => lat);

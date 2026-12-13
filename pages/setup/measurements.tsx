@@ -2,7 +2,11 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ReactNode, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import IconCadence from '@mui/icons-material/FlipCameraAndroid';
+import IconArrowDown from '@mui/icons-material/KeyboardArrowDown';
+import IconArrowUp from '@mui/icons-material/KeyboardArrowUp';
+import IconPower from '@mui/icons-material/OfflineBolt';
+import IconSpeed from '@mui/icons-material/Speed';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Container from '@mui/material/Container';
@@ -12,16 +16,18 @@ import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import IconArrowDown from '@mui/icons-material/KeyboardArrowDown';
-import IconArrowUp from '@mui/icons-material/KeyboardArrowUp';
-import IconCadence from '@mui/icons-material/FlipCameraAndroid';
-import IconPower from '@mui/icons-material/OfflineBolt';
-import IconSpeed from '@mui/icons-material/Speed';
 import MyHead from 'components/MyHead';
 import Title from 'components/Title';
-import { SensorSourceType, cadenceSourceTypes, powerSourceTypes, speedSourceTypes, useGlobalState } from 'lib/global';
+import {
+	cadenceSourceTypes,
+	powerSourceTypes,
+	type SensorSourceType,
+	speedSourceTypes,
+	useGlobalState,
+} from 'lib/global';
 import { metricAccentColors, recordCardBorder, recordCardRadius } from 'lib/tokens';
 import { speedUnitConv } from 'lib/units';
+import { type ReactNode, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 type SourcesConfigName = 'speedSources' | 'cadenceSources' | 'powerSources';
 type MetricKind = 'speed' | 'cadence' | 'power';

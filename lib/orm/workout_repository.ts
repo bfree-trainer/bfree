@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { Rider } from '../global';
 import { base64ToString, digestSHA1, stringToBase64 } from '../ab';
-import generateFTPTest from '../workouts/ftp';
+import type { Rider } from '../global';
 import { formatLongDate } from '../locale';
+import generateFTPTest from '../workouts/ftp';
 
 export type WorkoutScript = {
 	id: string;

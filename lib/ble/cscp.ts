@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { CscMeasurements } from '../measurements';
 import { getGlobalState } from '../global';
+import type { CscMeasurements } from '../measurements';
 
 // Report 0 RPM when no new crank revolution has been seen for this long.
 const CRANK_STALE_MS = 3000;
@@ -25,7 +25,7 @@ export async function startCyclingSpeedAndCadenceMeasurementNotifications(
 	let lastCrankChangeTs: ReturnType<typeof performance.now> = 0;
 
 	const listener = (event: Event) => {
-		// @ts-ignore
+		// @ts-expect-error
 		const value = event.target.value;
 
 		const flags = value.getUint8(0, true);
@@ -48,7 +48,6 @@ export async function startCyclingSpeedAndCadenceMeasurementNotifications(
 				const curRevs = cumulativeWheelRevolutions;
 				const deltaRevs = curRevs - prevRevs;
 
-				// @ts-ignore sensorValue is never undefined here
 				const curLastWheelEvent = lastWheelEvent;
 				const deltaWheelEvents =
 					curLastWheelEvent >= prevLastWheelEvent

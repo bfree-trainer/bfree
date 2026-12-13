@@ -2,19 +2,19 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import Box from '@mui/material/Box';
 import IconResistance from '@mui/icons-material/FitnessCenter';
+import Box from '@mui/material/Box';
 import Slider from '@mui/material/Slider';
-import { useEffect, useState, useMemo } from 'react';
-import { useGlobalState, ControlParams } from 'lib/global';
-import {
-	stdBikeFrontalArea,
-	stdBikeDragCoefficient,
-	rollingResistanceCoeff,
-	calcWindResistanceCoeff,
-} from 'lib/virtual_params';
-import { PowerLimits } from 'components/ride/PowerResistance';
 import RecordCard, { recordFont, recordNumberSx } from 'components/record/RecordCard';
+import type { PowerLimits } from 'components/ride/PowerResistance';
+import { type ControlParams, useGlobalState } from 'lib/global';
+import {
+	calcWindResistanceCoeff,
+	rollingResistanceCoeff,
+	stdBikeDragCoefficient,
+	stdBikeFrontalArea,
+} from 'lib/virtual_params';
+import { useEffect, useMemo, useState } from 'react';
 
 export type Resistance = 'basic' | 'power' | 'slope';
 type SendResistanceFunc = (value: number) => Promise<void>;
@@ -109,6 +109,7 @@ export default function ResistanceControl({
 	// Note: defaultResistance is not in the deps because we don't care
 	//       if it changes.
 	// TODO sendResistance could change in theory
+	// biome-ignore lint/correctness/useExhaustiveDependencies: intentionally limited deps (carried over from ESLint).
 	useEffect(() => {
 		sendResistance(defaultResistance)
 			.catch(console.error)
@@ -125,7 +126,7 @@ export default function ResistanceControl({
 				return newParams;
 			});
 		};
-	}, []); // eslint-disable-line react-hooks/exhaustive-deps
+	}, []);
 
 	const handleChange = (_ev: never, value: number) => {
 		setEnabled(false);

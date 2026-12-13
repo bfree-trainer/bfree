@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import React from 'react';
-import Document, { Html, Head, Main, NextScript } from 'next/document';
 import createEmotionServer from '@emotion/server/create-instance';
+import Document, { Head, Html, Main, NextScript } from 'next/document';
+import React from 'react';
 import { cache } from './_app';
 
 const { extractCritical } = createEmotionServer(cache);
@@ -47,7 +47,7 @@ class MyDocument extends Document {
 				<style
 					key="emotion-style-tag"
 					data-emotion-css={styles.ids.join(' ')}
-					// eslint-disable-next-line react/no-danger
+					// biome-ignore lint/security/noDangerouslySetInnerHtml: server-extracted Emotion CSS, not user input.
 					dangerouslySetInnerHTML={{ __html: styles.css }}
 				/>,
 			],

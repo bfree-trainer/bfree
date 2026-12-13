@@ -4,12 +4,11 @@
 
 import InputLabel from '@mui/material/InputLabel';
 import MenuItem from '@mui/material/MenuItem';
-import Select, { SelectChangeEvent } from '@mui/material/Select';
+import Select, { type SelectChangeEvent } from '@mui/material/Select';
 import TextField from '@mui/material/TextField';
-import { useEffect, useState } from 'react';
-import { rollingResistanceCoeff } from 'lib/virtual_params';
-import { ReactNode } from 'react';
 import RideSetupCard, { SetupFormControl } from 'components/ride/RideSetupCard';
+import { rollingResistanceCoeff } from 'lib/virtual_params';
+import { type ReactNode, useEffect, type useState } from 'react';
 
 const predefinedRollingResistances: [string, number][] = [
 	['Wooden track', rollingResistanceCoeff.wood],
@@ -73,7 +72,7 @@ export default function RollingResistance({
 					value={rollingResistance || 0}
 					error={rollingResistance <= 0}
 					onChange={
-						// @ts-ignore
+						// @ts-expect-error
 						(e) => handleChange(e)
 					}
 					id="rolling-resistance-coefficient"

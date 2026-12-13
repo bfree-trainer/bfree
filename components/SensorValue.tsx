@@ -4,8 +4,8 @@
 
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import { CppMeasurements, CscMeasurements, HrmMeasurements } from 'lib/measurements';
-import { SensorType, useGlobalState } from 'lib/global';
+import { type SensorType, useGlobalState } from 'lib/global';
+import type { CppMeasurements, CscMeasurements, HrmMeasurements } from 'lib/measurements';
 import { speedUnitConv } from 'lib/units';
 
 export function SensorValueCC({ sensorValue, className }: { sensorValue: CscMeasurements | null; className: string }) {

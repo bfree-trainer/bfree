@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Coord } from './gpx_parser';
+import type { Coord } from './gpx_parser';
 
 /**
  * Maximum number of coordinates per Open-Meteo elevation API request.

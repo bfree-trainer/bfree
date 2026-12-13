@@ -2,13 +2,13 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import Box from '@mui/system/Box';
 import Container from '@mui/material/Container';
 import Grid from '@mui/material/Grid';
-import Image from 'next/image';
+import Box from '@mui/system/Box';
 import MenuCard from 'components/MenuCard';
 import MyHead from 'components/MyHead';
 import Title from 'components/Title';
+import Image from 'next/image';
 import bfreeImg from 'public/images/bfree.jpg';
 
 export default function Home() {

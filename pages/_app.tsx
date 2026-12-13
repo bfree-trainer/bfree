@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { createTheme, ThemeProvider } from '@mui/material/styles';
 import Head from 'next/head';
-import { ThemeProvider, createTheme } from '@mui/material/styles';
 import 'styles/globals.css';
+import createCache from '@emotion/cache';
+import { CacheProvider } from '@emotion/react';
 import CssBaseline from '@mui/material/CssBaseline';
 import { red } from '@mui/material/colors';
 import PropTypes from 'prop-types';
-import createCache from '@emotion/cache';
-import { CacheProvider } from '@emotion/react';
 import { useEffect } from 'react';
 
 export const cache = createCache({

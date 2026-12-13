@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { CourseData, Trackpoint } from './gpx_parser';
 import haversine from './haversine';
-import { CourseData, Trackpoint } from './gpx_parser';
 import { rollingResistanceCoeff } from './virtual_params';
 
 /** Metadata for a virtual ride video clip as loaded from the remote JSON feed. */

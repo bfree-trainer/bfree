@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import IconPause from '@mui/icons-material/Pause';
-import IconSplit from '@mui/icons-material/Timer';
 import IconStop from '@mui/icons-material/Stop';
+import IconSplit from '@mui/icons-material/Timer';
+import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import BottomNavi from 'components/BottomNavi';
 
 const buttonStyle = {

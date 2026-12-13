@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import haversine from './haversine';
-import type { CourseData } from './gpx_parser';
 import type { ParsedFit } from './fit_parser';
+import type { CourseData } from './gpx_parser';
+import haversine from './haversine';
 
 export type TrackPoint = {
 	time: number;
@@ -167,7 +167,10 @@ export function createActivityLog(activityType: ActivityType) {
 		 * values that can arise from import files with mismatched timestamps.
 		 */
 		getTotalTime: (): number => {
-			return Math.max(0, laps.reduce((t, lap) => t + lap.totalTime, 0));
+			return Math.max(
+				0,
+				laps.reduce((t, lap) => t + lap.totalTime, 0)
+			);
 		},
 		/**
 		 * Total distance in meters.
@@ -249,9 +252,9 @@ export function createActivityLog(activityType: ActivityType) {
 	};
 }
 
+export type { RideEntry } from './orm/ride_repository';
 // Re-export the ORM repository and its types for convenience.
 export { rideRepository } from './orm/ride_repository';
-export type { RideEntry } from './orm/ride_repository';
 
 // ---------------------------------------------------------------------------
 // Legacy convenience wrappers — delegate to the ORM repository so all callers

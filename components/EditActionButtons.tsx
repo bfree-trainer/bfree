@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import Container from '@mui/material/Container';
-import Fab from '@mui/material/Fab';
 import IconCancel from '@mui/icons-material/Cancel';
 import IconSave from '@mui/icons-material/Save';
 import IconTimeLine from '@mui/icons-material/Timeline';
+import Container from '@mui/material/Container';
+import Fab from '@mui/material/Fab';
 
 export default function EditActionButtons({
 	onClickSave,

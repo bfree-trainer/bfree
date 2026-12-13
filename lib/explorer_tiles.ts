@@ -23,7 +23,7 @@ export const EXPLORER_ZOOM = 14;
  * Returns integer tile indices [tileX, tileY].
  */
 export function latLonToTile(lat: number, lon: number, zoom: number = EXPLORER_ZOOM): [number, number] {
-	const n = Math.pow(2, zoom);
+	const n = 2 ** zoom;
 	const tileX = Math.floor(((lon + 180) / 360) * n);
 	const latRad = (lat * Math.PI) / 180;
 	const tileY = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
@@ -44,7 +44,7 @@ export interface TileBounds {
  * north edge at ty and south edge at ty+1.
  */
 export function tileToBounds(tx: number, ty: number, zoom: number = EXPLORER_ZOOM): TileBounds {
-	const n = Math.pow(2, zoom);
+	const n = 2 ** zoom;
 	const west = (tx / n) * 360 - 180;
 	const east = ((tx + 1) / n) * 360 - 180;
 	const northRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * ty) / n)));

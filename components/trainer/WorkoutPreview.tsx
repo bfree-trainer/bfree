@@ -3,13 +3,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import TextField from '@mui/material/TextField';
-import { useState, useEffect, ChangeEvent } from 'react';
-import { speedUnitConv, distanceUnitConv } from 'lib/units';
+import Graph, { type Series } from 'components/Graph';
+import MyModal from 'components/MyModal';
 import { useGlobalState } from 'lib/global';
 import { metricColors } from 'lib/tokens';
-import createWorkoutRunner, { RunnerResponse } from 'lib/workout_runner';
-import Graph, { Series } from 'components/Graph';
-import MyModal from 'components/MyModal';
+import { distanceUnitConv, speedUnitConv } from 'lib/units';
+import createWorkoutRunner, { type RunnerResponse } from 'lib/workout_runner';
+import { type ChangeEvent, useEffect, useState } from 'react';
 
 const graphColors = [
 	metricColors.power, // load resistance
@@ -138,7 +138,6 @@ export default function WorkoutPreviewModal({ code, open, onClose }) {
 					reject(new Error('Simulation timed out'));
 				}, 20000);
 
-				// @ts-ignore
 				runner = createWorkoutRunner(code);
 
 				runner.onMessage((msg: RunnerResponse) => {

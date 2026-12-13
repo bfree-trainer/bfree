@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import Button, { type ButtonPropsColorOverrides } from '@mui/material/Button';
 import InputLabel from '@mui/material/InputLabel';
-import { OverridableStringUnion } from '@mui/types';
-import Button, { ButtonPropsColorOverrides } from '@mui/material/Button';
-import { ChangeEvent, ReactNode, useRef } from 'react';
+import type { OverridableStringUnion } from '@mui/types';
+import { type ChangeEvent, type ReactNode, useRef } from 'react';
 
 export default function ImportFileButton({
 	children,

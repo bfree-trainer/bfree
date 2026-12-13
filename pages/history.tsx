@@ -2,18 +2,26 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import IconClear from '@mui/icons-material/Clear';
+import IconDelete from '@mui/icons-material/Delete';
+import IconBike from '@mui/icons-material/DirectionsBike';
+import IconExpandMore from '@mui/icons-material/ExpandMore';
+import IconDownload from '@mui/icons-material/GetApp';
+import IconMoreVert from '@mui/icons-material/MoreVert';
+import IconSearch from '@mui/icons-material/Search';
+import IconTune from '@mui/icons-material/Tune';
 import Alert from '@mui/material/Alert';
-import dynamic from 'next/dynamic';
 import Avatar from '@mui/material/Avatar';
 import Badge from '@mui/material/Badge';
+import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import CardActions from '@mui/material/CardActions';
 import CardContent from '@mui/material/CardContent';
 import CardHeader from '@mui/material/CardHeader';
-import Chip from '@mui/material/Chip';
 import Checkbox from '@mui/material/Checkbox';
+import Chip from '@mui/material/Chip';
 import Collapse from '@mui/material/Collapse';
 import Container from '@mui/material/Container';
 import Dialog from '@mui/material/Dialog';
@@ -21,46 +29,48 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Grid from '@mui/material/Grid';
-import IconButton, { IconButtonProps } from '@mui/material/IconButton';
+import IconButton, { type IconButtonProps } from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
-import TextField from '@mui/material/TextField';
-import Tooltip from '@mui/material/Tooltip';
-import IconBike from '@mui/icons-material/DirectionsBike';
-import IconClear from '@mui/icons-material/Clear';
-import IconDelete from '@mui/icons-material/Delete';
-import IconDownload from '@mui/icons-material/GetApp';
-import IconExpandMore from '@mui/icons-material/ExpandMore';
-import IconMoreVert from '@mui/icons-material/MoreVert';
-import IconSearch from '@mui/icons-material/Search';
-import IconTune from '@mui/icons-material/Tune';
 import LinearProgress from '@mui/material/LinearProgress';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Snackbar from '@mui/material/Snackbar';
+import { styled, useTheme } from '@mui/material/styles';
+import TextField from '@mui/material/TextField';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { useTheme, styled } from '@mui/material/styles';
-import Link from 'next/link';
-import { useState, useEffect, useCallback, useRef, useMemo, memo, ChangeEvent, ChangeEventHandler, ReactNode } from 'react';
 import BottomNavi from 'components/BottomNavi';
-import BottomNavigationAction from '@mui/material/BottomNavigationAction';
-import MyHead from 'components/MyHead';
-import Title from 'components/Title';
 import EditRideModal from 'components/EditRideModal';
+import MyHead from 'components/MyHead';
+import type RideMiniMapType from 'components/map/RideMiniMap';
 import RideStatsPanel from 'components/RideStatsPanel';
+import Title from 'components/Title';
 import WarningDialog from 'components/WarningDialog';
-import downloadBlob from 'lib/download_blob';
-import { gpxToActivityLog, fitToActivityLog, tcxToActivityLog } from 'lib/activity_log';
 import type { ActivityType } from 'lib/activity_log';
-import type { RideEntry } from 'lib/orm';
-import { rideRepository, RideAlreadyExistsError } from 'lib/orm';
-import { parseXmlFile } from 'lib/xml_parser';
-import { gpxDocument2obj } from 'lib/gpx_parser';
+import { fitToActivityLog, gpxToActivityLog, tcxToActivityLog } from 'lib/activity_log';
+import downloadBlob from 'lib/download_blob';
 import { parseFitFile } from 'lib/fit_parser';
 import { getElapsedTimeStr } from 'lib/format';
-import { smartDistanceUnitFormat, distanceUnitConv } from 'lib/units';
-import { useGlobalState, addNotification } from 'lib/global';
-import type RideMiniMapType from 'components/map/RideMiniMap';
+import { addNotification, useGlobalState } from 'lib/global';
+import { gpxDocument2obj } from 'lib/gpx_parser';
+import type { RideEntry } from 'lib/orm';
+import { RideAlreadyExistsError, rideRepository } from 'lib/orm';
+import { distanceUnitConv, smartDistanceUnitFormat } from 'lib/units';
+import { parseXmlFile } from 'lib/xml_parser';
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import {
+	type ChangeEvent,
+	type ChangeEventHandler,
+	memo,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 
 type RideMiniMapArgs = Parameters<typeof RideMiniMapType>[0];
 const DynamicRideMiniMap = dynamic<RideMiniMapArgs>(() => import('components/map/RideMiniMap'), {
@@ -72,13 +82,7 @@ const RideExpandedStats = dynamic(() => import('components/RideExpandedStats'), 
 // BottomNavigation passes `showLabel` to all its direct children via cloneElement.
 // FormControlLabel doesn't consume that prop and would forward it to the <label> DOM
 // element, causing a React warning. This wrapper absorbs the prop.
-function BottomNavFormItem({
-	showLabel: _showLabel,
-	children,
-}: {
-	showLabel?: boolean;
-	children: ReactNode;
-}) {
+function BottomNavFormItem({ showLabel: _showLabel, children }: { showLabel?: boolean; children: ReactNode }) {
 	return <>{children}</>;
 }
 
@@ -123,8 +127,12 @@ function RideStats({ stats }: { stats: [string, string][] }) {
 		<RideStatsUl>
 			{stats.map((stat, i) => (
 				<RideStatsLi key={i}>
-					<Typography variant="caption" color="text.secondary">{stat[0]}</Typography>
-					<Typography variant="body1" fontWeight={600}>{stat[1]}</Typography>
+					<Typography variant="caption" color="text.secondary">
+						{stat[0]}
+					</Typography>
+					<Typography variant="body1" fontWeight={600}>
+						{stat[1]}
+					</Typography>
 				</RideStatsLi>
 			))}
 		</RideStatsUl>
@@ -136,8 +144,7 @@ interface ExpandMoreProps extends IconButtonProps {
 }
 
 const ExpandMore = styled((props: ExpandMoreProps) => {
-	// eslint-disable-next-line @typescript-eslint/no-unused-vars
-	const { expand, ...other } = props;
+	const { expand: _expand, ...other } = props;
 	return <IconButton {...other} />;
 })(({ theme }) => ({
 	marginLeft: 'auto',
@@ -220,10 +227,7 @@ function applyFilters(logs: RideEntry[], f: SearchFilters, distanceUnit: string)
 	return logs.filter((log) => {
 		if (f.text) {
 			const q = f.text.toLowerCase();
-			if (
-				!log.logger.getName().toLowerCase().includes(q) &&
-				!log.logger.getNotes().toLowerCase().includes(q)
-			) {
+			if (!log.logger.getName().toLowerCase().includes(q) && !log.logger.getNotes().toLowerCase().includes(q)) {
 				return false;
 			}
 		}
@@ -342,11 +346,7 @@ function SearchFilterPanel({ filters, onChange, distanceUnit, totalCount, filter
 				</Tooltip>
 				{isFiltered && (
 					<Tooltip title="Clear all filters">
-						<IconButton
-							size="small"
-							aria-label="Clear all filters"
-							onClick={() => onChange(EMPTY_FILTERS)}
-						>
+						<IconButton size="small" aria-label="Clear all filters" onClick={() => onChange(EMPTY_FILTERS)}>
 							<IconClear fontSize="small" />
 						</IconButton>
 					</Tooltip>
@@ -693,10 +693,7 @@ export default function History() {
 
 	// Search / filter state
 	const [filters, setFilters] = useState<SearchFilters>(EMPTY_FILTERS);
-	const filteredLogs = useMemo(
-		() => applyFilters(logs, filters, distanceUnit),
-		[logs, filters, distanceUnit],
-	);
+	const filteredLogs = useMemo(() => applyFilters(logs, filters, distanceUnit), [logs, filters, distanceUnit]);
 
 	// Infinite scroll: number of ride cards currently rendered
 	const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -719,7 +716,7 @@ export default function History() {
 					setVisibleCount((prev) => Math.min(prev + PAGE_SIZE, filteredLogs.length));
 				}
 			},
-			{ rootMargin: SCROLL_TRIGGER_MARGIN },
+			{ rootMargin: SCROLL_TRIGGER_MARGIN }
 		);
 		observer.observe(el);
 		return () => observer.disconnect();
@@ -874,13 +871,15 @@ export default function History() {
 											Your ride history will appear here — distance, time, route maps, and
 											performance charts for every session.
 										</Typography>
-										<Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', justifyContent: 'center' }}>
-											<Button
-												component={Link}
-												href="/ride"
-												variant="contained"
-												size="medium"
-											>
+										<Box
+											sx={{
+												display: 'flex',
+												gap: 1.5,
+												flexWrap: 'wrap',
+												justifyContent: 'center',
+											}}
+										>
+											<Button component={Link} href="/ride" variant="contained" size="medium">
 												Start a ride
 											</Button>
 											<ImportButton onChange={handleImport} />
@@ -916,7 +915,11 @@ export default function History() {
 										>
 											Try adjusting your search or filters to find what you&apos;re looking for.
 										</Typography>
-										<Button variant="outlined" size="small" onClick={() => setFilters(EMPTY_FILTERS)}>
+										<Button
+											variant="outlined"
+											size="small"
+											onClick={() => setFilters(EMPTY_FILTERS)}
+										>
 											Clear filters
 										</Button>
 									</Box>
@@ -949,12 +952,7 @@ export default function History() {
 				</Grid>
 			</Box>
 			<ImportProgressDialog progress={importProgress} />
-			<Snackbar
-				open={!!snackMsg}
-				autoHideDuration={4000}
-				onClose={() => setSnackMsg(null)}
-				sx={{ mb: 7 }}
-			>
+			<Snackbar open={!!snackMsg} autoHideDuration={4000} onClose={() => setSnackMsg(null)} sx={{ mb: 7 }}>
 				<Alert
 					onClose={() => setSnackMsg(null)}
 					severity={snackSeverity}

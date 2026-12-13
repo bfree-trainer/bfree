@@ -5,8 +5,8 @@
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Grid from '@mui/material/Grid';
-import Link from 'next/link';
 import Typography from '@mui/material/Typography';
+import Link from 'next/link';
 
 export default function MenuCard({ title, href, children }: { title: string; href: string; children?: any }) {
 	return (

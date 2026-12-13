@@ -2,10 +2,9 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import dynamic from 'next/dynamic';
-import type L from 'leaflet';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { styled } from '@mui/material/styles';
+import IconBike from '@mui/icons-material/DirectionsBike';
+import IconHome from '@mui/icons-material/Home';
+import IconRoute from '@mui/icons-material/Route';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -14,29 +13,30 @@ import FormControl from '@mui/material/FormControl';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import FormGroup from '@mui/material/FormGroup';
 import Grid from '@mui/material/Grid';
-import IconHome from '@mui/icons-material/Home';
-import IconBike from '@mui/icons-material/DirectionsBike';
-import IconRoute from '@mui/icons-material/Route';
 import InputLabel from '@mui/material/InputLabel';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import Select from '@mui/material/Select';
 import Snackbar from '@mui/material/Snackbar';
-import Switch, { SwitchProps } from '@mui/material/Switch';
+import Switch, { type SwitchProps } from '@mui/material/Switch';
+import { styled } from '@mui/material/styles';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { OpenStreetMapArg } from './map/OpenStreetMap';
-import { MapMarkerArg } from './map/Marker';
-import { MapCourseArg as CourseArg } from './map/Course';
-import { RoutePlannerArg } from './map/RoutePlanner';
+import type L from 'leaflet';
+import { type CourseData, getMapBounds, gpxDocument2obj } from 'lib/gpx_parser';
+import type { PersistedCourse } from 'lib/orm';
+import { courseRepository } from 'lib/orm';
+import { parseXmlFile } from 'lib/xml_parser';
+import dynamic from 'next/dynamic';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CourseList from './CourseList';
 import ImportCourse from './ImportCourse';
-import { EleArg } from './map/Ele';
-import { parseXmlFile } from 'lib/xml_parser';
-import { CourseData, getMapBounds, gpxDocument2obj } from 'lib/gpx_parser';
-import { courseRepository } from 'lib/orm';
-import type { PersistedCourse } from 'lib/orm';
+import type { MapCourseArg as CourseArg } from './map/Course';
+import type { EleArg } from './map/Ele';
+import type { MapMarkerArg } from './map/Marker';
+import type { OpenStreetMapArg } from './map/OpenStreetMap';
+import type { RoutePlannerArg } from './map/RoutePlanner';
 
 const DynamicMap = dynamic<OpenStreetMapArg>(() => import('./map/OpenStreetMap'), {
 	ssr: false,

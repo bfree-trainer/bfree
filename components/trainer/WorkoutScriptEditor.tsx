@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useState, useEffect } from 'react';
 import Card from '@mui/material/Card';
-import { styled } from '@mui/material/styles';
 import CardContent from '@mui/material/CardContent';
 import Grid from '@mui/material/Grid';
+import { styled } from '@mui/material/styles';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import EditActionButtons from 'components/EditActionButtons';
+import { useEffect, useState } from 'react';
 
 const PREFIX = 'WorkoutScriptEditor';
 const classes = {

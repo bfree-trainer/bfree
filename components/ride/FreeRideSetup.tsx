@@ -4,10 +4,10 @@
 
 import InputLabel from '@mui/material/InputLabel';
 import MenuItem from '@mui/material/MenuItem';
-import Select, { SelectChangeEvent } from '@mui/material/Select';
-import { ReactNode } from 'react';
+import Select, { type SelectChangeEvent } from '@mui/material/Select';
 import RideSetupCard, { SetupFormControl } from 'components/ride/RideSetupCard';
 import { UnsignedField } from 'components/SetupComponents';
+import type { ReactNode } from 'react';
 
 export type TrainerResistanceMode = '' | 'basic' | 'power' | 'slope';
 export type AutoSplitMode = 'disabled' | 'distance' | 'time' | 'heartRate';

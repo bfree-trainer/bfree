@@ -2,18 +2,18 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useMemo, useState } from 'react';
+import IconDelete from '@mui/icons-material/Delete';
 import Box from '@mui/material/Box';
+import IconButton from '@mui/material/IconButton';
 import ListItem from '@mui/material/ListItem';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemText from '@mui/material/ListItemText';
-import IconButton from '@mui/material/IconButton';
-import IconDelete from '@mui/icons-material/Delete';
 import Typography from '@mui/material/Typography';
-import AutoSizer, { Size } from 'react-virtualized-auto-sizer';
-import { FixedSizeList, ListChildComponentProps } from 'react-window';
-import { courseRepository } from 'lib/orm';
 import type { PersistedCourse } from 'lib/orm';
+import { courseRepository } from 'lib/orm';
+import { useMemo, useState } from 'react';
+import AutoSizer, { type Size } from 'react-virtualized-auto-sizer';
+import { FixedSizeList, type ListChildComponentProps } from 'react-window';
 
 function renderRow(props: ListChildComponentProps) {
 	const { data, index, style } = props;

@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { SxProps } from '@mui/system';
-import { Theme } from '@mui/material';
+import type { Theme } from '@mui/material';
+import type { SxProps } from '@mui/system';
 
 type SxPropsTheme = SxProps<Theme>;
 export default SxPropsTheme;

@@ -2,33 +2,15 @@
   "compilerOptions": {
     "target": "es2024",
     "paths": {
-      "components/*": [
-        "./components/*"
-      ],
-      "pages/*": [
-        "./pages/*"
-      ],
-      "lib/*": [
-        "./lib/*"
-      ],
-      "styles/*": [
-        "./styles/*"
-      ],
-      "public/*": [
-        "./public/*"
-      ],
-      "leaflet/*": [
-        "./node_modules/leaflet/dist/*"
-      ],
-      "leaflet-draw/*": [
-        "./node_modules/leaflet-draw/dist/*"
-      ]
+      "components/*": ["./components/*"],
+      "pages/*": ["./pages/*"],
+      "lib/*": ["./lib/*"],
+      "styles/*": ["./styles/*"],
+      "public/*": ["./public/*"],
+      "leaflet/*": ["./node_modules/leaflet/dist/*"],
+      "leaflet-draw/*": ["./node_modules/leaflet-draw/dist/*"]
     },
-    "lib": [
-      "dom",
-      "dom.iterable",
-      "esnext"
-    ],
+    "lib": ["dom", "dom.iterable", "esnext"],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": false,
@@ -42,13 +24,6 @@
     "incremental": true,
     "moduleResolution": "bundler"
   },
-  "include": [
-    "next-env.d.ts",
-    "**/*.ts",
-    "**/*.tsx"
-  ],
-  "exclude": [
-    "node_modules",
-    "_*"
-  ]
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx"],
+  "exclude": ["node_modules", "_*"]
 }

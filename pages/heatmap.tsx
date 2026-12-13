@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import dynamic from 'next/dynamic';
 import Box from '@mui/material/Box';
 import Container from '@mui/material/Container';
 import Divider from '@mui/material/Divider';
@@ -17,15 +16,16 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import MyHead from 'components/MyHead';
+import type { ExplorerTilesLayerArgs } from 'components/map/ExplorerTilesLayer';
+import type { OpenStreetMapArg } from 'components/map/OpenStreetMap';
+import type { RideHeatmapLayerArgs } from 'components/map/RideHeatmapLayer';
 import Title from 'components/Title';
-import { rideRepository } from 'lib/orm';
-import { useMemo, useState } from 'react';
-import { OpenStreetMapArg } from 'components/map/OpenStreetMap';
-import { RideHeatmapLayerArgs } from 'components/map/RideHeatmapLayer';
-import { ExplorerTilesLayerArgs } from 'components/map/ExplorerTilesLayer';
-import { collectVisitedTiles, findMaxSquare } from 'lib/explorer_tiles';
-import { explorerColors } from 'lib/tokens';
 import type { ActivityType } from 'lib/activity_log';
+import { collectVisitedTiles, findMaxSquare } from 'lib/explorer_tiles';
+import { rideRepository } from 'lib/orm';
+import { explorerColors } from 'lib/tokens';
+import dynamic from 'next/dynamic';
+import { useMemo, useState } from 'react';
 
 const DynamicMap = dynamic<OpenStreetMapArg>(() => import('components/map/OpenStreetMap'), {
 	ssr: false,
@@ -41,7 +41,9 @@ type RideTypeFilter = 'all' | 'road' | 'trainer';
 type DateFilterType = 'allTime' | 'currentYear' | 'year' | 'custom';
 
 function isTrainerActivity(type: ActivityType): boolean {
-	return type === 'trainerFreeRide' || type === 'trainerWorkout' || type === 'trainerMap' || type === 'trainerVirtual';
+	return (
+		type === 'trainerFreeRide' || type === 'trainerWorkout' || type === 'trainerMap' || type === 'trainerVirtual'
+	);
 }
 
 export default function Heatmap() {

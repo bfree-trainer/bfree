@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { GlobalState, SensorSourceType, getGlobalState, useGlobalState } from './global';
+import { type GlobalState, getGlobalState, type SensorSourceType, useGlobalState } from './global';
 
 export type Measurement = 'cycling_cadence' | 'cycling_power' | 'cycling_speed' | 'heart_rate';
 
@@ -108,19 +108,19 @@ export function getHeartRateMeasurement(): HrmMeasurements | null {
 }
 
 export function useMeasurementByType(type: Measurement) {
-	// TODO Try to avoid disabling that eslint rule
+	// TODO Try to avoid disabling the hook rule
 	switch (type) {
 		case 'cycling_cadence':
-			// eslint-disable-next-line react-hooks/rules-of-hooks
+			// biome-ignore lint/correctness/useHookAtTopLevel: callers pass a fixed type per component.
 			return useCyclingCadenceMeasurement();
 		case 'cycling_power':
-			// eslint-disable-next-line react-hooks/rules-of-hooks
+			// biome-ignore lint/correctness/useHookAtTopLevel: callers pass a fixed type per component.
 			return useCyclingPowerMeasurement();
 		case 'cycling_speed':
-			// eslint-disable-next-line react-hooks/rules-of-hooks
+			// biome-ignore lint/correctness/useHookAtTopLevel: callers pass a fixed type per component.
 			return useCyclingSpeedMeasurement();
 		case 'heart_rate':
-			// eslint-disable-next-line react-hooks/rules-of-hooks
+			// biome-ignore lint/correctness/useHookAtTopLevel: callers pass a fixed type per component.
 			return useHeartRateMeasurement();
 	}
 }

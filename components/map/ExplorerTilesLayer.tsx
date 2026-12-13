@@ -3,12 +3,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 'use client';
-import { useEffect } from 'react';
-import L from 'leaflet';
-import { useMap } from 'react-leaflet';
 import { useTheme } from '@mui/material/styles';
-import { EXPLORER_ZOOM, collectVisitedTiles, findMaxSquare, tileToBounds } from 'lib/explorer_tiles';
+import L from 'leaflet';
+import { collectVisitedTiles, EXPLORER_ZOOM, findMaxSquare, tileToBounds } from 'lib/explorer_tiles';
 import { explorerColors } from 'lib/tokens';
+import { useEffect } from 'react';
+import { useMap } from 'react-leaflet';
 
 /**
  * Renders Veloviewer-style explorer tiles on a Leaflet map:

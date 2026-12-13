@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 'use client';
-import { ReactNode, useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, useMap } from 'react-leaflet';
 import Box from '@mui/material/Box';
+import { type ReactNode, useEffect, useRef } from 'react';
+import { MapContainer, TileLayer, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 
 // Intercept trackpad pinch gestures (wheel + ctrlKey) so the browser does not
@@ -67,7 +67,7 @@ const OpenStreetMap = ({
 					height,
 					touchAction: 'none',
 				}}
-				// @ts-ignore
+				// @ts-expect-error
 				center={center}
 				zoom={13}
 				scrollWheelZoom={false}
@@ -76,7 +76,7 @@ const OpenStreetMap = ({
 			>
 				<PinchZoomHandler />
 				<TileLayer
-					// @ts-ignore
+					// @ts-expect-error
 					attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 					url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
 				/>

@@ -4,10 +4,10 @@
 
 'use client';
 import L from 'leaflet';
+import type { ReactNode } from 'react';
 import { Marker, Popup } from 'react-leaflet';
 import MarkerIcon from '../../node_modules/leaflet/dist/images/marker-icon.png';
 import MarkerShadow from '../../node_modules/leaflet/dist/images/marker-shadow.png';
-import { ReactNode } from 'react';
 
 const waypointIcon = new L.Icon({
 	iconUrl: MarkerIcon.src,
@@ -23,7 +23,7 @@ export default function MapWaypoint({ position, children }: { position: [number,
 	return (
 		<Marker
 			position={position}
-			// @ts-ignore
+			// @ts-expect-error
 			icon={waypointIcon}
 		>
 			<Popup>{children}</Popup>

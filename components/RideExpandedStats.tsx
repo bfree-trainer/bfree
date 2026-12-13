@@ -4,13 +4,13 @@
 
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
+import { styled } from '@mui/material/styles';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { styled } from '@mui/material/styles';
-import { createActivityLog } from 'lib/activity_log';
+import type { createActivityLog } from 'lib/activity_log';
 import { useGlobalState } from 'lib/global';
+import { computeRideStats, type ZoneResult } from 'lib/ride_stats';
 import { speedUnitConv } from 'lib/units';
-import { computeRideStats, ZoneResult } from 'lib/ride_stats';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

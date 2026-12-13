@@ -12,8 +12,8 @@
     "build": "NEXT_TELEMETRY_DISABLED=${NEXT_TELEMETRY_DISABLED:-1} next build",
     "clean": "rm -rf .next",
     "start": "NEXT_TELEMETRY_DISABLED=${NEXT_TELEMETRY_DISABLED:-1} next start",
-    "prettier": "prettier --write './{pages,components,lib}/**/*.{ts,tsx}'",
-    "lint": "eslint ."
+    "lint": "biome check",
+    "format": "biome format --write"
   },
   "dependencies": {
     "@emotion/css": "11.11.2",
@@ -37,14 +37,10 @@
     "sharp": "0.35.6"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "3.3.3",
-    "@eslint/js": "9.39.2",
+    "@biomejs/biome": "2.6.8",
     "@types/node": "22.14.1",
     "@types/react": "18.3.27",
     "@types/web-bluetooth": "0.0.19",
-    "eslint": "9.39.2",
-    "eslint-config-next": "16.5.1",
-    "prettier": "3.7.4",
     "typescript": "5.9.3"
   }
 }
