@@ -618,46 +618,49 @@ const IMPORT_DIALOG_MIN_WIDTH = 320;
 
 type ImportProgress = { current: number; total: number };
 
-async function importOneFile(file: File): Promise<{ file: File; result: 'ok' | 'duplicate' | 'failed' }> {
-	if (/\.gpx(\.gz)?$/i.test(file.name)) {
-		return parseXmlFile(file)
-			.then((xmlDoc) => {
-				const gpxData = gpxDocument2obj(xmlDoc);
-				const logger = gpxToActivityLog(gpxData);
-				if (!logger) return { file, result: 'failed' as const };
-				rideRepository.saveNew(logger);
-				return { file, result: 'ok' as const };
-			})
-			.catch((err) => {
-				if (err instanceof RideAlreadyExistsError) return { file, result: 'duplicate' as const };
-				return { file, result: 'failed' as const };
-			});
-	} else if (/\.fit(\.gz)?$/i.test(file.name)) {
-		return parseFitFile(file)
-			.then((fitData) => {
-				const logger = fitToActivityLog(fitData, file.name.replace(/\.fit(\.gz)?$/i, ''));
-				if (!logger) return { file, result: 'failed' as const };
-				rideRepository.saveNew(logger);
-				return { file, result: 'ok' as const };
-			})
-			.catch((err) => {
-				if (err instanceof RideAlreadyExistsError) return { file, result: 'duplicate' as const };
-				return { file, result: 'failed' as const };
-			});
-	} else if (/\.tcx(\.gz)?$/i.test(file.name)) {
-		return parseXmlFile(file)
-			.then((xmlDoc) => {
-				const logger = tcxToActivityLog(xmlDoc, file.name.replace(/\.tcx(\.gz)?$/i, ''));
-				if (!logger) return { file, result: 'failed' as const };
-				rideRepository.saveNew(logger);
-				return { file, result: 'ok' as const };
-			})
-			.catch((err) => {
-				if (err instanceof RideAlreadyExistsError) return { file, result: 'duplicate' as const };
-				return { file, result: 'failed' as const };
-			});
+type ImportResult = { file: File; result: 'ok' | 'duplicate' } | { file: File; result: 'failed'; reason: string };
+
+const GPX_EXT = /\.gpx(\.gz)?$/i;
+const FIT_EXT = /\.fit(\.gz)?$/i;
+const TCX_EXT = /\.tcx(\.gz)?$/i;
+
+async function parseRideFile(file: File) {
+	if (GPX_EXT.test(file.name)) {
+		let xmlDoc: Document;
+		try {
+			xmlDoc = await parseXmlFile(file);
+		} catch {
+			throw new Error('the file is not valid GPX (XML) data');
+		}
+		return gpxToActivityLog(gpxDocument2obj(xmlDoc));
 	}
-	return { file, result: 'failed' };
+	if (FIT_EXT.test(file.name)) {
+		return fitToActivityLog(await parseFitFile(file), file.name.replace(FIT_EXT, ''));
+	}
+	if (TCX_EXT.test(file.name)) {
+		let xmlDoc: Document;
+		try {
+			xmlDoc = await parseXmlFile(file);
+		} catch {
+			throw new Error('the file is not valid TCX (XML) data');
+		}
+		return tcxToActivityLog(xmlDoc, file.name.replace(TCX_EXT, ''));
+	}
+	throw new Error('unsupported file type (expected .gpx, .fit or .tcx)');
+}
+
+async function importOneFile(file: File): Promise<ImportResult> {
+	try {
+		const logger = await parseRideFile(file);
+		if (!logger) return { file, result: 'failed', reason: 'no trackpoints found' };
+		await rideRepository.saveNew(logger);
+		return { file, result: 'ok' };
+	} catch (err) {
+		if (err instanceof RideAlreadyExistsError) return { file, result: 'duplicate' };
+		console.warn(`Failed to import "${file.name}":`, err);
+		const reason = err instanceof Error && err.message ? err.message : 'unknown error';
+		return { file, result: 'failed', reason };
+	}
 }
 
 function ImportProgressDialog({ progress }: { progress: ImportProgress | null }) {
@@ -682,7 +685,15 @@ export default function History() {
 	const distanceUnit = useGlobalState('unitDistance')[0];
 	const [logs, setLogs] = useState<RideEntry[]>([]);
 	useEffect(() => {
-		rideRepository.ready.then(() => setLogs(rideRepository.findAll()));
+		rideRepository.ready
+			.then(() => setLogs(rideRepository.findAll()))
+			.catch((err) => {
+				console.warn('Failed to open ride storage:', err);
+				addNotification({
+					severity: 'error',
+					text: `Couldn't open the browser's ride storage, so saved rides can't be shown: ${err instanceof Error ? err.message : String(err)}`,
+				});
+			});
 	}, []);
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 	const selectionCount = selectedIds.size;
@@ -767,7 +778,7 @@ export default function History() {
 
 		// Process files sequentially so we can track progress accurately
 		(async () => {
-			const results: { file: File; result: 'ok' | 'duplicate' | 'failed' }[] = [];
+			const results: ImportResult[] = [];
 			for (let i = 0; i < files.length; i++) {
 				const res = await importOneFile(files[i]);
 				results.push(res);
@@ -783,11 +794,11 @@ export default function History() {
 			const duplicates = results.filter((r) => r.result === 'duplicate').length;
 			const failed = results.filter((r) => r.result === 'failed').length;
 
-			for (const { file: f, result } of results) {
-				if (result === 'failed') {
-					addNotification({ severity: 'error', text: `Failed to import "${f.name}": no trackpoints found.` });
-				} else if (result === 'duplicate') {
-					addNotification({ severity: 'warning', text: `"${f.name}" has already been imported.` });
+			for (const r of results) {
+				if (r.result === 'failed') {
+					addNotification({ severity: 'error', text: `Failed to import "${r.file.name}": ${r.reason}.` });
+				} else if (r.result === 'duplicate') {
+					addNotification({ severity: 'warning', text: `"${r.file.name}" has already been imported.` });
 				}
 			}
 
@@ -799,8 +810,9 @@ export default function History() {
 					setSnackSeverity('error');
 					setSnackMsg('This ride has already been imported.');
 				} else {
+					const failure = results[0];
 					setSnackSeverity('error');
-					setSnackMsg('No trackpoints found in the file.');
+					setSnackMsg(failure.result === 'failed' ? `Import failed: ${failure.reason}.` : 'Import failed.');
 				}
 			} else {
 				const parts: string[] = [];
