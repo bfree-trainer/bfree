@@ -49,8 +49,10 @@ function* elIter<T>(el: HTMLCollectionOf<Element>, callback: (el: Element) => T)
 	}
 }
 
-function getElValue(el: HTMLCollectionOf<Element>) {
-	return el[0].childNodes[0].nodeValue;
+/** Text content of the first element in `el`, or undefined if there is none or it is empty. */
+function getElValue(el: HTMLCollectionOf<Element>): string | undefined {
+	const text = el[0]?.textContent?.trim();
+	return text ? text : undefined;
 }
 
 /**
@@ -79,18 +81,15 @@ function parseTrackpoint(el: Element): Trackpoint {
 		lat: parseFloat(el.getAttribute('lat')),
 		lon: parseFloat(el.getAttribute('lon')),
 	};
-	const ele = parseFloat(getElValue(el.getElementsByTagName('ele')));
+	const ele = parseFloat(getElValue(el.getElementsByTagName('ele')) ?? '');
 	if (!Number.isNaN(ele)) {
 		trackpoint.ele = ele;
 	}
-	const timeEls = el.getElementsByTagName('time');
-	if (timeEls.length > 0) {
-		const timeStr = timeEls[0].childNodes[0]?.nodeValue;
-		if (timeStr) {
-			const parsed = new Date(timeStr);
-			if (!Number.isNaN(parsed.getTime())) {
-				trackpoint.time = parsed;
-			}
+	const timeStr = getElValue(el.getElementsByTagName('time'));
+	if (timeStr) {
+		const parsed = new Date(timeStr);
+		if (!Number.isNaN(parsed.getTime())) {
+			trackpoint.time = parsed;
 		}
 	}
 

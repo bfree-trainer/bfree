@@ -21,6 +21,14 @@ export class RideAlreadyExistsError extends Error {
 	}
 }
 
+/** The browser's ride storage (IndexedDB) could not be opened or written. */
+export class RideStorageError extends Error {
+	constructor(message: string, options?: { cause?: unknown }) {
+		super(message, options);
+		this.name = 'RideStorageError';
+	}
+}
+
 /**
  * Repository interface for ride (activity log) persistence.
  * Implementations may use localStorage, IndexedDB, a remote API, etc.
@@ -40,8 +48,12 @@ export interface RideRepository {
 	findBetween(start: Date, end: Date): RideEntry[];
 	/** Persist or update a ride. */
 	save(logger: ActivityLogger): void;
-	/** Persist a new ride. Throws RideAlreadyExistsError if the key already exists. */
-	saveNew(logger: ActivityLogger): void;
+	/**
+	 * Persist a new ride. Waits for `ready` and resolves once the ride has been
+	 * written to storage. Rejects with RideAlreadyExistsError if the key already
+	 * exists, or RideStorageError if the storage can't be opened or written.
+	 */
+	saveNew(logger: ActivityLogger): Promise<void>;
 	/** Remove a ride by its storage key. */
 	delete(id: string): void;
 }
@@ -221,9 +233,22 @@ class IndexedDbRideRepository implements RideRepository {
 		this.write('save', (store) => store.put(json, key));
 	}
 
-	saveNew(logger: ActivityLogger): void {
+	async saveNew(logger: ActivityLogger): Promise<void> {
 		const date = logger.getStartTimeISO();
 		if (!date) throw new Error('Save failed: activity log has no start time');
+
+		// Without this, a save made before (or after a failed) init would land
+		// only in the in-memory cache and silently vanish on reload.
+		try {
+			await this.ready;
+		} catch (err) {
+			throw new RideStorageError(`Couldn't open the browser's ride storage: ${describeError(err)}`, {
+				cause: err,
+			});
+		}
+		if (typeof indexedDB === 'undefined') {
+			throw new RideStorageError("This browser doesn't provide storage for rides (IndexedDB).");
+		}
 
 		const key = `${KEY_PREFIX}${date}`;
 		if (this.cache.has(key)) {
@@ -233,7 +258,28 @@ class IndexedDbRideRepository implements RideRepository {
 		const json = logger.json();
 		this.cache.set(key, json);
 
-		this.write('saveNew', (store) => store.put(json, key));
+		// The page lets go of the database while a newer version of the app
+		// upgrades it; the ride must not be lost then, so open whatever version
+		// there is now just for this.
+		let db = this.db;
+		const opened = !db;
+		try {
+			if (!db) db = await this.openDb();
+			await new Promise<void>((resolve, reject) => {
+				const tx = db.transaction(STORE_NAME, 'readwrite');
+				tx.oncomplete = () => resolve();
+				tx.onabort = () => reject(tx.error);
+				tx.objectStore(STORE_NAME).add(json, key);
+			});
+		} catch (err) {
+			this.cache.delete(key);
+			if (err instanceof DOMException && err.name === 'ConstraintError') {
+				throw new RideAlreadyExistsError(key);
+			}
+			throw new RideStorageError(`Couldn't save the ride: ${describeError(err)}`, { cause: err });
+		} finally {
+			if (opened) db?.close();
+		}
 	}
 
 	delete(id: string): void {
@@ -245,6 +291,11 @@ class IndexedDbRideRepository implements RideRepository {
 
 		this.write('delete', (store) => store.delete(id));
 	}
+}
+
+function describeError(err: unknown): string {
+	if (err instanceof Error) return err.message;
+	return String(err ?? 'unknown error');
 }
 
 export const rideRepository: RideRepository = new IndexedDbRideRepository();
