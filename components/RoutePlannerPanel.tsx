@@ -32,7 +32,9 @@ import { useGlobalState } from 'lib/global';
 import { type CourseData, courseDistanceM, getMapBounds, gpxDocument2obj } from 'lib/gpx_parser';
 import haversine from 'lib/haversine';
 import type { PersistedCourse } from 'lib/orm';
-import { courseRepository } from 'lib/orm';
+import { courseRepository, rideRepository } from 'lib/orm';
+import { rideTracks } from 'lib/ride_tracks';
+import { routeColors } from 'lib/tokens';
 import { smartDistanceUnitFormat } from 'lib/units';
 import { parseXmlFile } from 'lib/xml_parser';
 import dynamic from 'next/dynamic';
@@ -43,6 +45,7 @@ import type { MapCourseArg as CourseArg } from './map/Course';
 import type { EleArg } from './map/Ele';
 import type { MapMarkerArg } from './map/Marker';
 import type { OpenStreetMapArg } from './map/OpenStreetMap';
+import type { RideHeatmapLayerArgs } from './map/RideHeatmapLayer';
 import type { RoutePlannerArg } from './map/RoutePlanner';
 
 const DynamicMap = dynamic<OpenStreetMapArg>(() => import('./map/OpenStreetMap'), {
@@ -58,9 +61,11 @@ const DynamicRoutePlanner = dynamic<RoutePlannerArg>(() => import('./map/RoutePl
 	ssr: false,
 });
 const DynamicEle = dynamic<EleArg>(() => import('./map/Ele'), { ssr: false });
+const DynamicHeatmapLayer = dynamic<RideHeatmapLayerArgs>(() => import('./map/RideHeatmapLayer'), { ssr: false });
 
 const DEFAULT_COURSE_NAME = 'Untitled';
 const AVOID_UNPAVED_KEY = 'bfree.routing.avoidUnpaved';
+const SHOW_HEATMAP_KEY = 'bfree.planner.showHeatmap';
 
 /** Width of the details sidebar on wide screens. */
 const SIDEBAR_WIDTH = 360;
@@ -229,11 +234,13 @@ export default function RoutePlannerPanel({
 	const [routePlannerKey, setRoutePlannerKey] = useState(0);
 	const [routingMode, setRoutingMode] = useState<'roads' | 'popular'>('roads');
 	const [avoidUnpaved, setAvoidUnpaved] = useState(false);
+	const [showHeatmap, setShowHeatmap] = useState(false);
 	// Remember the surface preference between visits.  Read after mount so
 	// the server-rendered markup matches the first client render.
 	useEffect(() => {
 		try {
 			setAvoidUnpaved(localStorage.getItem(AVOID_UNPAVED_KEY) === '1');
+			setShowHeatmap(localStorage.getItem(SHOW_HEATMAP_KEY) === '1');
 		} catch {
 			// Storage unavailable (e.g. private mode): keep the default.
 		}
@@ -242,6 +249,14 @@ export default function RoutePlannerPanel({
 		setAvoidUnpaved(value);
 		try {
 			localStorage.setItem(AVOID_UNPAVED_KEY, value ? '1' : '0');
+		} catch {
+			// Not persisted; the choice still applies to this session.
+		}
+	};
+	const handleShowHeatmapChange = (value: boolean) => {
+		setShowHeatmap(value);
+		try {
+			localStorage.setItem(SHOW_HEATMAP_KEY, value ? '1' : '0');
 		} catch {
 			// Not persisted; the choice still applies to this session.
 		}
@@ -259,13 +274,41 @@ export default function RoutePlannerPanel({
 	 */
 	const [lastSavedCourse, setLastSavedCourse] = useState<CourseData | null>(null);
 	const [isSaving, setIsSaving] = useState(false);
-	const [snackMsg, setSnackMsg] = useState<string | null>(null);
+	const [snack, setSnack] = useState<{ text: string; severity: 'error' | 'info' } | null>(null);
+	const showError = useCallback((text: string) => setSnack({ text, severity: 'error' }), []);
 	const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 	const isNarrow = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
 	const [unitDistance] = useGlobalState('unitDistance');
 
 	const handleShowMarker = useCallback((en: boolean) => setShowMarker(en), []);
-	const handleCloseSnack = useCallback(() => setSnackMsg(null), []);
+	const handleCloseSnack = useCallback(() => setSnack(null), []);
+
+	// Ride tracks for the heatmap overlay, read from storage the first time
+	// the overlay is switched on.
+	const [heatmapTracks, setHeatmapTracks] = useState<[number, number][][] | null>(null);
+	useEffect(() => {
+		if (!showHeatmap || heatmapTracks) return;
+		let cancelled = false;
+		rideRepository.ready
+			.then(() => {
+				if (cancelled) return;
+				const tracks = rideTracks(rideRepository.findAll());
+				setHeatmapTracks(tracks);
+				if (tracks.length === 0) {
+					setSnack({
+						text: 'None of your rides have GPS data yet, so there\u2019s no heatmap to show.',
+						severity: 'info',
+					});
+				}
+			})
+			.catch((err) => {
+				console.error('Failed to load rides for the heatmap:', err);
+				showError('Couldn\u2019t load your rides for the heatmap.');
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [showHeatmap, heatmapTracks, showError]);
 
 	// Keep callback refs fresh so effects never go stale or trigger extra renders.
 	const onCourseChangeRef = useRef(onCourseChange);
@@ -368,7 +411,7 @@ export default function RoutePlannerPanel({
 			return gpxDocument2obj(xmlDoc);
 		} catch (err) {
 			const message = err instanceof Error ? err.message : 'Unknown error';
-			setSnackMsg(`Failed to import GPX file: ${message}`);
+			showError(`Failed to import GPX file: ${message}`);
 			return null;
 		}
 	};
@@ -426,7 +469,7 @@ export default function RoutePlannerPanel({
 
 		const trimmedName = courseName.trim();
 		if (!trimmedName) {
-			setSnackMsg('Please enter a course name before saving.');
+			showError('Please enter a course name before saving.');
 			return;
 		}
 
@@ -438,7 +481,7 @@ export default function RoutePlannerPanel({
 			setChangeCount((c) => c + 1);
 		} catch (err) {
 			const message = err instanceof Error ? err.message : 'Unknown error';
-			setSnackMsg(`Failed to save course: ${message}`);
+			showError(`Failed to save course: ${message}`);
 		} finally {
 			setIsSaving(false);
 		}
@@ -518,9 +561,21 @@ export default function RoutePlannerPanel({
 								sx={{ ml: 0, mr: 0, order: { xs: 11, sm: 0 }, whiteSpace: 'nowrap' }}
 							/>
 						)}
+						<FormControlLabel
+							control={
+								<Switch
+									size="small"
+									checked={showHeatmap}
+									onChange={(e) => handleShowHeatmapChange(e.target.checked)}
+								/>
+							}
+							label="My rides"
+							slotProps={{ typography: { variant: 'body2' } }}
+							sx={{ ml: 0, mr: 0, order: { xs: 12, sm: 0 }, whiteSpace: 'nowrap' }}
+						/>
 						<Box sx={{ flex: 1 }} />
 						<ImportCourse newCourse={newCourse} compact={isNarrow} />
-						<MyLocationButton map={map} setPosition={setHomeCoord} onError={setSnackMsg} />
+						<MyLocationButton map={map} setPosition={setHomeCoord} onError={showError} />
 						<Tooltip title="Clear map">
 							<span>
 								<IconButton aria-label="Clear map" onClick={handleClearMap} disabled={!course}>
@@ -541,6 +596,15 @@ export default function RoutePlannerPanel({
 							ariaLabel="Route planner map"
 							scrollWheelZoom
 						>
+							{showHeatmap && heatmapTracks && heatmapTracks.length > 0 ? (
+								<DynamicHeatmapLayer
+									tracks={heatmapTracks}
+									fitBounds={false}
+									color={routeColors.heatmap}
+									weight={5}
+									opacity={0.55}
+								/>
+							) : null}
 							<DynamicMapMarker icon={<IconHome />} position={homeCoord}>
 								You are here.
 							</DynamicMapMarker>
@@ -556,7 +620,7 @@ export default function RoutePlannerPanel({
 									initialCourse={course}
 									popularityRouting={routingMode === 'popular'}
 									avoidUnpaved={avoidUnpaved}
-									onRoutingError={setSnackMsg}
+									onRoutingError={showError}
 								/>
 							) : null}
 							{course && !editMode ? <DynamicCourse course={course} /> : null}
@@ -685,13 +749,18 @@ export default function RoutePlannerPanel({
 				</Box>
 			</Box>
 			<Snackbar
-				open={snackMsg !== null}
+				open={snack !== null}
 				autoHideDuration={6000}
 				onClose={handleCloseSnack}
 				anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
 			>
-				<Alert onClose={handleCloseSnack} severity="error" variant="filled" sx={{ width: '100%' }}>
-					{snackMsg}
+				<Alert
+					onClose={handleCloseSnack}
+					severity={snack?.severity ?? 'error'}
+					variant="filled"
+					sx={{ width: '100%' }}
+				>
+					{snack?.text}
 				</Alert>
 			</Snackbar>
 		</>

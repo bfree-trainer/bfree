@@ -23,6 +23,7 @@ import Title from 'components/Title';
 import type { ActivityType } from 'lib/activity_log';
 import { collectVisitedTiles, findMaxSquare } from 'lib/explorer_tiles';
 import { rideRepository } from 'lib/orm';
+import { rideTracks } from 'lib/ride_tracks';
 import { explorerColors } from 'lib/tokens';
 import dynamic from 'next/dynamic';
 import { useMemo, useState } from 'react';
@@ -89,18 +90,7 @@ export default function Heatmap() {
 			logs = logs.filter((log) => log.ts >= start && log.ts <= end);
 		}
 
-		return logs
-			.map((log) =>
-				log.logger
-					.getLaps()
-					.flatMap((lap) => lap.trackPoints)
-					.filter(
-						(tp) =>
-							tp.position && typeof tp.position.lat === 'number' && typeof tp.position.lon === 'number'
-					)
-					.map((tp) => [tp.position.lat, tp.position.lon] as [number, number])
-			)
-			.filter((positions) => positions.length > 0);
+		return rideTracks(logs);
 	}, [allLogs, rideTypeFilter, dateFilterType, selectedYear, customStart, customEnd]);
 
 	const explorerTiles = useMemo(() => collectVisitedTiles(tracks), [tracks]);
