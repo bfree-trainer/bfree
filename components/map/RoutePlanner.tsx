@@ -393,6 +393,7 @@ export default function RoutePlanner({
 	initialCourse,
 	popularityRouting = false,
 	avoidUnpaved = false,
+	onRoutingError,
 }: {
 	setCourse: (c: CourseData) => void;
 	initialCourse?: CourseData | null;
@@ -401,6 +402,8 @@ export default function RoutePlanner({
 	popularityRouting?: boolean;
 	/** When true, routes stay off gravel and other unpaved surfaces where possible. */
 	avoidUnpaved?: boolean;
+	/** Called with a user-facing message when a leg can't be routed. */
+	onRoutingError?: (message: string) => void;
 }) {
 	const [state, dispatch] = useReducer(routePlannerReducer, initialCourse, courseToInitialState);
 
@@ -409,6 +412,16 @@ export default function RoutePlanner({
 	useEffect(() => {
 		setCourseRef.current = setCourse;
 	});
+
+	// Tell the user why a leg fell back to a straight line instead of
+	// failing silently.
+	const onRoutingErrorRef = useRef(onRoutingError);
+	onRoutingErrorRef.current = onRoutingError;
+	const reportRoutingError = (err: unknown, outcome: string) => {
+		console.error(`Routing failed, ${outcome}:`, err);
+		const reason = err instanceof Error ? err.message : String(err);
+		onRoutingErrorRef.current?.(`${reason.replace(/\.?$/, '.')} ${outcome[0].toUpperCase()}${outcome.slice(1)}.`);
+	};
 
 	// Keep a stable ref to state for async drag/click handlers.
 	const stateRef = useRef(state);
@@ -484,7 +497,7 @@ export default function RoutePlanner({
 					const routeCoords = await routeSegment(waypoints[i - 1], waypoints[i]);
 					newSegments.push(routeCoords.slice(1));
 				} catch (err) {
-					console.error('Re-routing failed, keeping the previous leg:', err);
+					reportRoutingError(err, 'kept the previous route for that leg');
 					newSegments.push(segments[i]);
 				}
 			}
@@ -681,7 +694,7 @@ export default function RoutePlanner({
 			const routeCoords = await routeSegment(waypoints[index - 1], waypoints[index + 1]);
 			newSegment = routeCoords.slice(1);
 		} catch (err) {
-			console.error('Routing failed during waypoint deletion, falling back to straight line:', err);
+			reportRoutingError(err, 'drew a straight line instead');
 			newSegment = [{ lat: waypoints[index + 1].lat, lon: waypoints[index + 1].lon }];
 		}
 
@@ -707,7 +720,7 @@ export default function RoutePlanner({
 				nextSegment = routeCoords.slice(1);
 			}
 		} catch (err) {
-			console.error('Routing failed during waypoint drag, falling back to straight line:', err);
+			reportRoutingError(err, 'drew a straight line instead');
 			if (index > 0) prevSegment = [newWp];
 			if (index < waypoints.length - 1) nextSegment = [waypoints[index + 1]];
 		}
@@ -758,7 +771,7 @@ export default function RoutePlanner({
 				// Drop the first coordinate (it equals prevWp) to avoid duplication.
 				dispatch({ type: 'ADD_POINT', waypoint: newWp, segment: routeCoords.slice(1) });
 			} catch (err) {
-				console.error('Routing failed, falling back to straight line:', err);
+				reportRoutingError(err, 'drew a straight line instead');
 				dispatch({ type: 'ADD_POINT', waypoint: newWp, segment: [newWp] });
 			}
 		},

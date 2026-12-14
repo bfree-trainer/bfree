@@ -21,6 +21,15 @@ export function distM(lat1: number, lon1: number, lat2: number, lon2: number): n
 	return 2 * EARTH_R * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
+/**
+ * Weighted A*: the admissible heuristic (best speed and cheapest road type
+ * all the way) underestimates real costs 1.3–2.5×, which makes the search
+ * flood outwards like Dijkstra and, worse, download map data everywhere it
+ * floods.  Inflating it keeps the search heading for the goal, at the price
+ * of routes that may be slightly costlier than optimal.
+ */
+const HEURISTIC_WEIGHT = 2.5;
+
 /** Grid cell size of the snapping index, degrees (≈ 220 m north-south). */
 const SNAP_CELL = 0.002;
 /** Waypoints farther than this from any routable way are rejected. */
@@ -294,13 +303,30 @@ export class RoutingGraph {
 		return best;
 	}
 
+	/** Whether there's a routable road within snapping distance of a point. */
+	hasRoadNear(p: Coord): boolean {
+		return this.snap(p) !== null;
+	}
+
 	/**
 	 * Cheapest bicycle route between two points.
 	 *
+	 * `ensureLoaded`, if given, is called before the search expands a node,
+	 * with the node's position.  It returns `null` when all map data around
+	 * that position is already in the graph, or a promise that resolves once
+	 * it has been added.  This lets the search pull in map data only where it
+	 * actually goes, instead of a guessed corridor.  It may throw (e.g. a
+	 * download budget is exhausted), which aborts the search.
+	 *
 	 * @returns The route geometry (starting and ending at the snapped points),
-	 *          or `null` if the points aren't connected in the loaded data.
+	 *          or `null` if the points aren't connected.
 	 */
-	route(from: Coord, to: Coord, options: RouteOptions = {}): Coord[] | null {
+	async route(
+		from: Coord,
+		to: Coord,
+		options: RouteOptions = {},
+		ensureLoaded?: (lat: number, lon: number) => Promise<void> | null
+	): Promise<Coord[] | null> {
 		// Penalties are >= 1, so the A* heuristic stays admissible.
 		const unpavedPenalty = options.avoidUnpaved ? UNPAVED_PENALTY : 1;
 		const cost = (e: number) => (this.edgeUnpaved[e] ? this.edgeCost[e] * unpavedPenalty : this.edgeCost[e]);
@@ -338,7 +364,8 @@ export class RoutingGraph {
 		}
 		if (goalExtra.size === 0) return null;
 
-		const h = (i: number) => (distM(this.lat[i], this.lon[i], g.lat, g.lon) * MIN_FACTOR) / MAX_SPEED_MS;
+		const hw = options.heuristicWeight ?? HEURISTIC_WEIGHT;
+		const h = (i: number) => (distM(this.lat[i], this.lon[i], g.lat, g.lon) * MIN_FACTOR * hw) / MAX_SPEED_MS;
 
 		const dist = new Map<number, number>();
 		const prev = new Map<number, number>();
@@ -361,6 +388,10 @@ export class RoutingGraph {
 			if (heap.peekKey() >= best) break;
 			const u = heap.pop();
 			if (closed.has(u)) continue;
+			// All edges of u come from tiles around it: make sure they're
+			// loaded before expanding, so u's adjacency is complete.
+			const loading = ensureLoaded?.(this.lat[u], this.lon[u]);
+			if (loading) await loading;
 			closed.add(u);
 			const du = dist.get(u);
 

@@ -26,6 +26,8 @@ export type WayProfile = {
 export type RouteOptions = {
 	/** Stay off gravel, dirt and other unpaved surfaces wherever possible. */
 	avoidUnpaved?: boolean;
+	/** A* heuristic weight; see `HEURISTIC_WEIGHT`.  For tuning and tests. */
+	heuristicWeight?: number;
 };
 
 /**
@@ -64,6 +66,7 @@ export const RELEVANT_TAGS = [
 	'highway',
 	'access',
 	'bicycle',
+	'foot',
 	'vehicle',
 	'motorroad',
 	'oneway',
@@ -102,6 +105,10 @@ const HIGHWAY_SPEED: Record<string, number> = {
 
 /** Speed when the bike has to be pushed (footways without bicycle access, steps, …). */
 const WALKING_SPEED = 5;
+/** Preference factor for pushing the bike against a one-way. */
+const PUSH_FACTOR = 2;
+/** Roads where pushing against the traffic is never an option. */
+const NO_PUSHING = new Set(['trunk', 'trunk_link', 'primary', 'primary_link']);
 const STEPS_SPEED = 2;
 
 /**
@@ -259,22 +266,25 @@ export function wayProfile(tags: WayTags): WayProfile | null {
 	if (bicycle === 'designated' && highway !== 'cycleway') factor = Math.min(factor, 0.85);
 	if (hasCycleLane(tags)) factor = Math.max(0.85, factor * 0.75);
 
-	const forward = factor / (speed / 3.6);
+	const ride = factor / (speed / 3.6);
 
+	// Against a one-way you can still get off and push, like OSRM's bicycle
+	// profile allows: slow and penalised so it's only used to get out of a
+	// one-way trap or over a short gap, never on busy roads or roundabouts.
+	// This also covers one-way streets whose bike exemption
+	// (`oneway:bicycle=no`) the map data doesn't carry.
 	const oneway = tags.oneway;
 	const isRoundabout = tags.junction === 'roundabout' || tags.junction === 'circular';
-	let fwdAllowed = true;
-	let bwdAllowed = true;
+	const canPush = !NO_PUSHING.has(highway) && !isRoundabout && tags.foot !== 'no';
+	const push = canPush ? Math.max(ride, PUSH_FACTOR / (WALKING_SPEED / 3.6)) : 0;
+	let forward = ride;
+	let backward = ride;
 	if (oneway === 'yes' || oneway === '1' || oneway === 'true' || (isRoundabout && oneway !== 'no')) {
-		bwdAllowed = onewayAllowsContraflow(tags);
+		if (!onewayAllowsContraflow(tags)) backward = push;
 	} else if (oneway === '-1' || oneway === 'reverse') {
-		fwdAllowed = onewayAllowsContraflow(tags);
+		if (!onewayAllowsContraflow(tags)) forward = push;
 	}
-	if (tags['oneway:bicycle'] === 'yes') bwdAllowed = false;
+	if (tags['oneway:bicycle'] === 'yes') backward = push;
 
-	return {
-		forward: fwdAllowed ? forward : 0,
-		backward: bwdAllowed ? forward : 0,
-		unpaved: isUnpaved(tags),
-	};
+	return { forward, backward, unpaved: isUnpaved(tags) };
 }

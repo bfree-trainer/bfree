@@ -556,6 +556,7 @@ export default function RoutePlannerPanel({
 									initialCourse={course}
 									popularityRouting={routingMode === 'popular'}
 									avoidUnpaved={avoidUnpaved}
+									onRoutingError={setSnackMsg}
 								/>
 							) : null}
 							{course && !editMode ? <DynamicCourse course={course} /> : null}

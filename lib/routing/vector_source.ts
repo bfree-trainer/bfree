@@ -7,7 +7,7 @@ import { PbfReader } from 'pbf';
 import type { Coord } from '../gpx_parser';
 import type { OsmChunk, OsmWay } from './graph';
 import type { WayTags } from './profile';
-import { corridorTiles, parseTileKey, type RoadSource, type TileScheme } from './source';
+import { corridorTiles, parseTileKey, type RoadSource, type TileScheme, tilesAt } from './source';
 import { cacheGet, cachePut, forEachLimited, sleep } from './tile_cache';
 
 /**
@@ -36,11 +36,10 @@ const MAX_RETRIES = 3;
 const CACHE_PREFIX = 'vector:v1:';
 
 const scheme: TileScheme = {
-	tileOf: (lat, lon) => {
-		const x = Math.floor(((lon + 180) / 360) * N);
-		const y = Math.floor(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * N);
-		return [x, y];
-	},
+	tileCoord: (lat, lon) => [
+		((lon + 180) / 360) * N,
+		((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * N,
+	],
 	bounds: (x, y) => ({ s: tileLat(y + 1), w: tileLon(x), n: tileLat(y), e: tileLon(x + 1) }),
 };
 
@@ -81,7 +80,7 @@ function omtToOsmTags(p: Record<string, unknown>): WayTags | null {
 	const tags: WayTags = { highway };
 	if (p.oneway === 1) tags.oneway = 'yes';
 	else if (p.oneway === -1) tags.oneway = '-1';
-	for (const k of ['bicycle', 'access', 'surface'] as const) {
+	for (const k of ['bicycle', 'foot', 'access', 'surface'] as const) {
 		if (typeof p[k] === 'string') tags[k] = p[k] as string;
 	}
 	return tags;
@@ -385,6 +384,7 @@ export function vectorSource(tileJsonUrl: string): RoadSource {
 	let template: Promise<string> | null = null;
 
 	return {
+		tilesAt: (lat: number, lon: number) => tilesAt(scheme, lat, lon),
 		corridorTiles: (from: Coord, to: Coord, paddingM: number) => corridorTiles(scheme, from, to, paddingM),
 		async load(keys, onTile) {
 			const missing: string[] = [];
