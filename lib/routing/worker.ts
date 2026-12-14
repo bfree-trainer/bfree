@@ -7,8 +7,9 @@
 /**
  * Web Worker that routes bicycles locally on OpenStreetMap data.
  *
- * Map data is fetched on demand for a corridor around each leg and kept in
- * memory (and in IndexedDB) so later requests in the same area are instant.
+ * Map data is fetched on demand: a thin strip along each leg up front, then
+ * whatever tiles the route search reaches.  Everything is kept in memory (and
+ * in IndexedDB) so later requests in the same area are instant.
  */
 
 import type { Coord } from '../gpx_parser';
@@ -23,8 +24,15 @@ export type RouteResponse = { id: number; ok: true; route: Coord[] } | { id: num
 
 /** Legs longer than this need intermediate waypoints. */
 const MAX_LEG_M = 150_000;
-/** Hard cap on how much map data a single leg may pull in. */
-const MAX_TILES_PER_LEG = 120;
+/**
+ * Cap on new tiles a single leg may pull in (zoom 14 tiles are ~2 km wide
+ * and 50–400 kB each).  Long legs on a sensible road network stay well
+ * below this; hitting it usually means the search is flooding around an
+ * obstacle such as a bay, so ask for a waypoint instead.
+ */
+const MAX_NEW_TILES_PER_LEG = 600;
+/** Half-width of the strip along the straight line that is loaded up front. */
+const PRELOAD_PADDING_M = 500;
 
 let sourceId = '';
 let source: RoadSource;
@@ -57,17 +65,43 @@ async function routeLeg(from: Coord, to: Coord, options: RouteOptions): Promise<
 		throw new Error(`Points are ${Math.round(d / 1000)} km apart; add waypoints in between.`);
 	}
 
-	// Start with a narrow corridor and widen it if the route has to detour
-	// (rivers, motorways, …) outside of it.
-	const paddings = [Math.max(1000, d * 0.2), Math.max(4000, d * 0.6)];
-	for (const padding of paddings) {
-		const tiles = source.corridorTiles(from, to, padding);
-		if (tiles.length > MAX_TILES_PER_LEG) break;
-		await ensureTiles(tiles);
-		const route = graph.route(from, to, options);
-		if (route) return route;
+	let newTiles = 0;
+	const tooMuchData = () =>
+		new Error(
+			`Couldn't find a route within ${MAX_NEW_TILES_PER_LEG} map tiles of this ${Math.round(d / 1000)} km leg; add a waypoint in between.`
+		);
+	const load = async (keys: string[]) => {
+		const missing = keys.filter((k) => !loaded.has(k));
+		if (missing.length === 0) return;
+		newTiles += missing.length;
+		if (newTiles > MAX_NEW_TILES_PER_LEG) throw tooMuchData();
+		await ensureTiles(missing);
+	};
+
+	// Load a thin strip along the straight line in one go (downloads run in
+	// parallel), plus everything around the end points for snapping.  The
+	// search fetches the rest as it reaches it.
+	// Waypoints snap to the nearest road within 1 km, so load that far around them.
+	const ends = [...source.corridorTiles(from, from, 1000), ...source.corridorTiles(to, to, 1000)];
+	const strip = source.corridorTiles(from, to, PRELOAD_PADDING_M);
+	await load(strip.length <= MAX_NEW_TILES_PER_LEG / 2 ? [...new Set([...strip, ...ends])] : [...new Set(ends)]);
+
+	for (const [p, which] of [
+		[from, 'start'],
+		[to, 'end'],
+	] as const) {
+		if (!graph.hasRoadNear(p)) throw new Error(`There's no road or path within 1 km of the ${which} of this leg.`);
 	}
-	throw new Error('No bicycle route found between these points.');
+
+	const ensureLoaded = (lat: number, lon: number): Promise<void> | null => {
+		const keys = source.tilesAt(lat, lon);
+		if (keys.every((k) => loaded.has(k))) return null;
+		return load(keys);
+	};
+
+	const route = await graph.route(from, to, options, ensureLoaded);
+	if (!route) throw new Error('No bicycle route found between these points.');
+	return route;
 }
 
 async function handle(req: RouteRequest): Promise<Coord[]> {

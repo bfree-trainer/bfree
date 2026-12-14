@@ -5,7 +5,7 @@
 import type { Coord } from '../gpx_parser';
 import type { OsmChunk, OsmWay } from './graph';
 import { RELEVANT_TAGS, ROUTABLE_HIGHWAYS } from './profile';
-import { corridorTiles, parseTileKey, type RoadSource, type TileScheme } from './source';
+import { corridorTiles, parseTileKey, type RoadSource, type TileScheme, tilesAt } from './source';
 import { cacheGet, cachePut, forEachLimited, sleep } from './tile_cache';
 
 /**
@@ -25,7 +25,7 @@ const MAX_CONCURRENT = 2;
 const MAX_RETRIES = 3;
 
 const scheme: TileScheme = {
-	tileOf: (lat, lon) => [Math.floor(lon / TILE_DEG), Math.floor(lat / TILE_DEG)],
+	tileCoord: (lat, lon) => [lon / TILE_DEG, lat / TILE_DEG],
 	bounds: (x, y) => ({ s: y * TILE_DEG, w: x * TILE_DEG, n: (y + 1) * TILE_DEG, e: (x + 1) * TILE_DEG }),
 };
 
@@ -92,6 +92,7 @@ async function fetchTile(overpassUrl: string, key: string): Promise<OsmChunk> {
 
 export function overpassSource(overpassUrl: string): RoadSource {
 	return {
+		tilesAt: (lat: number, lon: number) => tilesAt(scheme, lat, lon),
 		corridorTiles: (from: Coord, to: Coord, paddingM: number) => corridorTiles(scheme, from, to, paddingM),
 		async load(keys, onTile) {
 			const missing: string[] = [];
