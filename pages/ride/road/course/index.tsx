@@ -5,9 +5,6 @@
 import IconDownload from '@mui/icons-material/GetApp';
 import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import Box from '@mui/material/Box';
-import Container from '@mui/material/Container';
-import Paper from '@mui/material/Paper';
-import Typography from '@mui/material/Typography';
 import BottomNavi from 'components/BottomNavi';
 import MyHead from 'components/MyHead';
 import RoutePlannerPanel from 'components/RoutePlannerPanel';
@@ -17,7 +14,7 @@ import { formatDuration } from 'lib/format';
 import { useGlobalState } from 'lib/global';
 import { type CourseData, courseData2gpx, courseDistanceM } from 'lib/gpx_parser';
 import { rideRepository } from 'lib/orm';
-import { smartDistanceUnitFormat, speedUnitConv } from 'lib/units';
+import { speedUnitConv } from 'lib/units';
 import { useCallback, useEffect, useState } from 'react';
 
 /**
@@ -41,7 +38,6 @@ export default function RoadCourse() {
 	const [course, setCourse] = useState<CourseData | null>(null);
 	const [courseName, setCourseName] = useState('Untitled');
 	const [avgSpeedMps, setAvgSpeedMps] = useState<number | null>(null);
-	const [unitDistance] = useGlobalState('unitDistance');
 	const [unitSpeed] = useGlobalState('unitSpeed');
 
 	useEffect(() => {
@@ -67,71 +63,33 @@ export default function RoadCourse() {
 	const displaySpeed = avgSpeedMps !== null ? speedUnitConv[unitSpeed].convTo(avgSpeedMps).toFixed(1) : null;
 	const speedUnitName = speedUnitConv[unitSpeed].name;
 
+	const extraStats =
+		estimatedTimeMs !== null
+			? [
+					{ label: 'Est. time', value: formatDuration(estimatedTimeMs) },
+					{ label: 'Your avg speed', value: `${displaySpeed} ${speedUnitName}` },
+				]
+			: undefined;
+	const statsNote =
+		estimatedTimeMs !== null
+			? 'Estimate based on your road rides from the past 4 weeks.'
+			: 'Complete a road ride to see time estimates.';
+
 	return (
-		<Container maxWidth="md">
+		<>
 			<MyHead title="Course" />
-			<Box sx={{ pb: 9 }}>
+			<Box sx={{ pb: '56px' }}>
 				<Title href="/ride/road">Course</Title>
-				<Typography variant="body1" color="text.primary" sx={{ mt: 2, mb: 2 }}>
-					Plan a route or import a GPX file.
-				</Typography>
-				<RoutePlannerPanel onCourseChange={handleCourseChange} />
-				{courseDistM !== null && courseDistM > 0 && (
-					<Paper variant="outlined" sx={{ p: 2, mt: 2 }}>
-						<Typography
-							variant="overline"
-							color="text.secondary"
-							sx={{ letterSpacing: 1.2, lineHeight: 2 }}
-						>
-							Ride Estimate
-						</Typography>
-						<Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap', mt: 0.5 }}>
-							<Box>
-								<Typography variant="h5" fontWeight={700} color="primary">
-									{smartDistanceUnitFormat(unitDistance, courseDistM)}
-								</Typography>
-								<Typography variant="caption" color="text.secondary">
-									distance
-								</Typography>
-							</Box>
-							{estimatedTimeMs !== null ? (
-								<>
-									<Box>
-										<Typography variant="h5" fontWeight={700} color="primary">
-											{formatDuration(estimatedTimeMs)}
-										</Typography>
-										<Typography variant="caption" color="text.secondary">
-											est. time
-										</Typography>
-									</Box>
-									<Box>
-										<Typography variant="h5" fontWeight={700} color="primary">
-											{displaySpeed} {speedUnitName}
-										</Typography>
-										<Typography variant="caption" color="text.secondary">
-											avg speed (past 4 weeks)
-										</Typography>
-									</Box>
-								</>
-							) : (
-								<Box sx={{ display: 'flex', alignItems: 'center' }}>
-									<Typography variant="body2" color="text.secondary">
-										Complete a road ride to see time estimates.
-									</Typography>
-								</Box>
-							)}
-						</Box>
-					</Paper>
-				)}
+				<RoutePlannerPanel onCourseChange={handleCourseChange} extraStats={extraStats} statsNote={statsNote} />
 			</Box>
 			<BottomNavi>
 				<BottomNavigationAction
-					label="Download"
+					label="Download GPX"
 					icon={<IconDownload />}
-					disabled={!course}
+					disabled={!course || !courseDistM}
 					onClick={handleDownload}
 				/>
 			</BottomNavi>
-		</Container>
+		</>
 	);
 }

@@ -2,18 +2,28 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import IconUpload from '@mui/icons-material/FileUploadOutlined';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
+import IconButton from '@mui/material/IconButton';
 import InputLabel from '@mui/material/InputLabel';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
+import Tooltip from '@mui/material/Tooltip';
 import { type ChangeEvent, useRef, useState } from 'react';
 
-export default function ImportCourseDialog({ newCourse }: { newCourse: (name: string, file: File) => void }) {
+export default function ImportCourseDialog({
+	newCourse,
+	compact = false,
+}: {
+	newCourse: (name: string, file: File) => void;
+	/** Show an icon-only button (for narrow toolbars). */
+	compact?: boolean;
+}) {
 	const nameRef = useRef();
 	const [file, setFile] = useState(null);
 	const [open, setOpen] = useState(false);
@@ -38,13 +48,22 @@ export default function ImportCourseDialog({ newCourse }: { newCourse: (name: st
 
 	return (
 		<>
-			<Button
-				variant="contained"
-				onClick={handleClickOpen}
-				sx={{ '@media (pointer: coarse)': { minHeight: 44 } }}
-			>
-				Import
-			</Button>
+			{compact ? (
+				<Tooltip title="Import GPX file">
+					<IconButton aria-label="Import GPX file" onClick={handleClickOpen}>
+						<IconUpload />
+					</IconButton>
+				</Tooltip>
+			) : (
+				<Button
+					variant="outlined"
+					startIcon={<IconUpload />}
+					onClick={handleClickOpen}
+					sx={{ whiteSpace: 'nowrap', '@media (pointer: coarse)': { minHeight: 44 } }}
+				>
+					Import GPX
+				</Button>
+			)}
 			<Dialog open={open} onClose={handleCancel}>
 				<DialogTitle>Import Course</DialogTitle>
 				<DialogContent>

@@ -8,10 +8,11 @@ import IconButton from '@mui/material/IconButton';
 import ListItem from '@mui/material/ListItem';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemText from '@mui/material/ListItemText';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import type { PersistedCourse } from 'lib/orm';
 import { courseRepository } from 'lib/orm';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import AutoSizer, { type Size } from 'react-virtualized-auto-sizer';
 import { FixedSizeList, type ListChildComponentProps } from 'react-window';
 
@@ -33,9 +34,16 @@ function renderRow(props: ListChildComponentProps) {
 			component="div"
 			disablePadding
 			secondaryAction={
-				<IconButton edge="end" aria-label="delete" onClick={deleteThis}>
-					<IconDelete />
-				</IconButton>
+				<Tooltip title="Delete course">
+					<IconButton
+						edge="end"
+						aria-label={`Delete ${course?.name ?? 'course'}`}
+						onClick={deleteThis}
+						size="small"
+					>
+						<IconDelete fontSize="small" />
+					</IconButton>
+				</Tooltip>
 			}
 		>
 			<ListItemButton
@@ -66,13 +74,18 @@ export default function CourseList({
 	onSelectCourse: (persistedCourse: PersistedCourse) => void;
 }) {
 	const [lastDel, setLastDel] = useState(0);
-	const courses = useMemo(() => courseRepository.findAll(), [lastDel, changeId]);
+	// Courses live in browser storage: read them only after mounting, so the
+	// server-rendered HTML (no courses) matches the first client render.
+	const [mounted, setMounted] = useState(false);
+	useEffect(() => setMounted(true), []);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: lastDel and changeId signal storage changes.
+	const courses = useMemo(() => (mounted ? courseRepository.findAll() : []), [mounted, lastDel, changeId]);
 
 	return (
-		<Box sx={{ width: '100%', height, maxWidth: 360, bgcolor: 'background.paper' }}>
+		<Box sx={{ width: '100%', height }}>
 			{courses.length === 0 ? (
-				<Typography sx={{ p: 2 }} color="text.secondary">
-					No courses yet. Create one to get started.
+				<Typography variant="body2" sx={{ py: 1, px: 2 }} color="text.secondary">
+					No saved courses yet. Plan a route or import a GPX file, then save it.
 				</Typography>
 			) : (
 				<AutoSizer>
