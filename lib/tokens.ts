@@ -35,6 +35,8 @@ export const routeColors = {
 	segmentStart: '#1976D2',
 	/** Course segment end marker */
 	segmentEnd: '#f44336',
+	/** Ride heatmap overlay on the route planner: distinct from the blue route line. */
+	heatmap: '#9C27B0',
 } as const;
 
 // ---------------------------------------------------------------------------

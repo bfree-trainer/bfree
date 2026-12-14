@@ -47,7 +47,6 @@ type RoutePlannerAction =
 	| { type: 'ADD_POINT'; waypoint: Coord; segment: EleCoord[] }
 	| { type: 'MOVE_WAYPOINT'; index: number; waypoint: Coord; prevSegment?: EleCoord[]; nextSegment?: EleCoord[] }
 	| { type: 'DELETE_WAYPOINT'; index: number; newSegment?: EleCoord[] }
-	| { type: 'REPLACE_SEGMENTS'; segments: EleCoord[][] }
 	| { type: 'UNDO' }
 	| { type: 'REDO' }
 	| { type: 'CLEAR' }
@@ -147,10 +146,6 @@ function editReducer(state: RoutePlannerState, action: RoutePlannerAction): Rout
 			}
 			return { ...state, waypoints: newWaypoints, segments: newSegments, isRouting: false };
 		}
-		case 'REPLACE_SEGMENTS':
-			// Re-routed legs for the same waypoints (e.g. after a routing option changed).
-			if (action.segments.length !== state.segments.length) return { ...state, isRouting: false };
-			return { ...state, segments: action.segments, isRouting: false };
 		case 'CLEAR':
 			return { ...state, waypoints: [], segments: [], isRouting: false };
 		default:
@@ -475,36 +470,13 @@ export default function RoutePlanner({
 		return getRoute(waypoints, { avoidUnpaved: avoidUnpavedRef.current });
 	};
 
-	// Re-route the whole route when the surface preference changes, so the
-	// switch affects what's already drawn, not just the next leg.  Undoable.
-	// Re-routes run one after another; only the latest toggle's result is kept.
+	// Routing preferences apply to legs routed from now on (new waypoints,
+	// and legs re-routed by moving or deleting a waypoint). Legs already
+	// planned are kept as they are.
 	const avoidUnpavedRef = useRef(avoidUnpaved);
-	const rerouteQueue = useRef<Promise<void>>(Promise.resolve());
-	const rerouteGen = useRef(0);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: routeSegment and the route state are read through refs; only the option change should trigger this.
 	useEffect(() => {
-		if (avoidUnpavedRef.current === avoidUnpaved) return;
 		avoidUnpavedRef.current = avoidUnpaved;
-		const gen = ++rerouteGen.current;
-		rerouteQueue.current = rerouteQueue.current.then(async () => {
-			if (gen !== rerouteGen.current) return; // superseded before it started
-			const { waypoints, segments } = stateRef.current;
-			if (waypoints.length < 2) return;
-			dispatch({ type: 'SET_ROUTING', value: true });
-			const newSegments: EleCoord[][] = [segments[0]];
-			for (let i = 1; i < waypoints.length; i++) {
-				try {
-					const routeCoords = await routeSegment(waypoints[i - 1], waypoints[i]);
-					newSegments.push(routeCoords.slice(1));
-				} catch (err) {
-					reportRoutingError(err, 'kept the previous route for that leg');
-					newSegments.push(segments[i]);
-				}
-			}
-			if (gen === rerouteGen.current) dispatch({ type: 'REPLACE_SEGMENTS', segments: newSegments });
-			else dispatch({ type: 'SET_ROUTING', value: false });
-		});
-	}, [avoidUnpaved]);
+	});
 
 	// Track whether this is the initial mount — skip the first sync so that
 	// loading an existing course doesn't mark it as unsaved immediately.
