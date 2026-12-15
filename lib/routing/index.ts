@@ -3,24 +3,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { Coord } from '../gpx_parser';
+import type { ProfilePoint } from './graph';
 import { getOsrmRoute } from './osrm';
 import type { HillPreference, RouteOptions } from './profile';
-import type { RouteRequest, RouteResponse } from './worker';
+import type { WorkerRequest, WorkerResponse } from './worker';
+
+type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
 
 let worker: Worker | null = null;
 let nextId = 1;
-const pending = new Map<number, { resolve: (r: Coord[]) => void; reject: (e: Error) => void }>();
+const pending = new Map<number, { resolve: (r: WorkerResponse) => void; reject: (e: Error) => void }>();
 
 function getWorker(): Worker {
 	if (!worker) {
 		worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-		worker.onmessage = (ev: MessageEvent<RouteResponse>) => {
+		worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
 			const msg = ev.data;
 			const p = pending.get(msg.id);
 			if (!p) return;
 			pending.delete(msg.id);
-			if ('route' in msg) p.resolve(msg.route);
-			else p.reject(new Error(msg.error));
+			if ('error' in msg) p.reject(new Error(msg.error));
+			else p.resolve(msg);
 		};
 		worker.onerror = (ev) => {
 			// A crashed worker fails everything in flight; the next call starts a fresh one.
@@ -34,22 +37,30 @@ function getWorker(): Worker {
 	return worker;
 }
 
-function routeLocally(waypoints: Coord[], options: RouteOptions): Promise<Coord[]> {
+function ask(req: DistributiveOmit<WorkerRequest, 'id'>): Promise<WorkerResponse> {
 	const id = nextId++;
-	const req: RouteRequest = {
-		id,
+	return new Promise((resolve, reject) => {
+		pending.set(id, { resolve, reject });
+		getWorker().postMessage({ ...req, id } as WorkerRequest);
+	});
+}
+
+const elevationUrl = () => process.env.NEXT_PUBLIC_ELEVATION_TILES_URL ?? '';
+
+async function routeLocally(waypoints: Coord[], options: RouteOptions): Promise<ProfilePoint[]> {
+	const res = await ask({
+		kind: 'route',
 		waypoints: waypoints.map(({ lat, lon }) => ({ lat, lon })),
 		source: process.env.NEXT_PUBLIC_OVERPASS_URL
 			? { type: 'overpass', url: process.env.NEXT_PUBLIC_OVERPASS_URL }
 			: { type: 'vector', url: process.env.NEXT_PUBLIC_ROUTING_TILES_URL },
-		elevationUrl: process.env.NEXT_PUBLIC_ELEVATION_TILES_URL ?? '',
+		elevationUrl: elevationUrl(),
 		options,
-	};
-	return new Promise((resolve, reject) => {
-		pending.set(id, { resolve, reject });
-		getWorker().postMessage(req);
 	});
+	return 'route' in res ? res.route : [];
 }
+
+export type { HillPreference, ProfilePoint, RouteOptions };
 
 /**
  * Get a bicycle route through two or more waypoints.
@@ -62,13 +73,31 @@ function routeLocally(waypoints: Coord[], options: RouteOptions): Promise<Coord[
  *
  * `options` only apply to the local router; OSRM uses its own profile.
  *
- * @returns Route coordinates, including all intermediate points.
+ * @returns Route coordinates, including all intermediate points.  Points
+ *          from the local router carry terrain heights (`ele`) where known,
+ *          with extra points on slopes so the profile follows the terrain.
  * @throws Error if no route can be found or map data can't be loaded.
  */
-export type { HillPreference, RouteOptions };
-
-export async function getRoute(waypoints: Coord[], options: RouteOptions = {}): Promise<Coord[]> {
+export async function getRoute(waypoints: Coord[], options: RouteOptions = {}): Promise<ProfilePoint[]> {
 	if (waypoints.length < 2) return waypoints;
 	const osrm = process.env.NEXT_PUBLIC_OSRM_BASE_URL;
 	return osrm ? getOsrmRoute(osrm, waypoints) : routeLocally(waypoints, options);
+}
+
+/**
+ * Terrain heights in metres at points, from the same elevation tiles the
+ * router uses (NEXT_PUBLIC_ELEVATION_TILES_URL), cached in the browser.
+ * For points the router didn't produce, such as straight-line legs and
+ * imported tracks without heights.
+ *
+ * @returns One height per point, or null where none is available.
+ */
+export async function getElevations(points: Coord[]): Promise<(number | null)[]> {
+	if (points.length === 0) return [];
+	const res = await ask({
+		kind: 'elevations',
+		points: points.map(({ lat, lon }) => ({ lat, lon })),
+		elevationUrl: elevationUrl(),
+	});
+	return 'elevations' in res ? res.elevations : points.map(() => null);
 }

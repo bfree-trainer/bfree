@@ -76,6 +76,16 @@ function angleDiff(a: number, b: number): number {
 /** Terrain height is sampled at most this far apart along a road to find its climbs. */
 const ELE_SAMPLE_M = 25;
 
+/**
+ * Extra profile points are added along a road where the terrain departs from
+ * a straight slope between its ends by more than this, so the gradient a
+ * trainer simulates follows the road without bloating flat stretches.
+ */
+const PROFILE_TOLERANCE_M = 1;
+
+/** A route point with its height in metres, if known. */
+export type ProfilePoint = Coord & { ele?: number };
+
 /** Terrain height in metres at a point, or NaN if unknown. */
 export type ElevationAt = (lat: number, lon: number) => number;
 
@@ -180,12 +190,15 @@ export class RoutingGraph {
 	private edgeLen: number[] = [];
 	/** Per edge: metres climbed riding it (sum of the ups along it). */
 	private edgeClimb: number[] = [];
+	/** Per edge: 1 on a bridge or in a tunnel. */
+	private edgeBrunnel: number[] = [];
 
 	/** Undirected segments for snapping; each references its directed edges (or -1). */
 	private segA: number[] = [];
 	private segB: number[] = [];
 	private segFwd: number[] = [];
 	private segBwd: number[] = [];
+	private segBrunnel: number[] = [];
 	private snapGrid = new Map<string, number[]>();
 
 	private seenWays = new Set<number>();
@@ -317,13 +330,22 @@ export class RoutingGraph {
 		return [up, down];
 	}
 
-	private addEdge(from: number, to: number, cost: number, unpaved: boolean, len: number, climb: number): number {
+	private addEdge(
+		from: number,
+		to: number,
+		cost: number,
+		unpaved: boolean,
+		len: number,
+		climb: number,
+		brunnel: boolean
+	): number {
 		const e = this.edgeTo.length;
 		this.edgeTo.push(to);
 		this.edgeCost.push(cost);
 		this.edgeUnpaved.push(unpaved ? 1 : 0);
 		this.edgeLen.push(len);
 		this.edgeClimb.push(climb);
+		this.edgeBrunnel.push(brunnel ? 1 : 0);
 		this.adj[from].push(e);
 		return e;
 	}
@@ -333,14 +355,15 @@ export class RoutingGraph {
 		const len = distM(this.lat[a], this.lon[a], this.lat[b], this.lon[b]);
 		this.union(a, b);
 		const [up, down] = this.climbs(a, b, len, brunnel);
-		const fwd = fwdPerM > 0 ? this.addEdge(a, b, len * fwdPerM, unpaved, len, up) : -1;
-		const bwd = bwdPerM > 0 ? this.addEdge(b, a, len * bwdPerM, unpaved, len, down) : -1;
+		const fwd = fwdPerM > 0 ? this.addEdge(a, b, len * fwdPerM, unpaved, len, up, brunnel) : -1;
+		const bwd = bwdPerM > 0 ? this.addEdge(b, a, len * bwdPerM, unpaved, len, down, brunnel) : -1;
 
 		const s = this.segA.length;
 		this.segA.push(a);
 		this.segB.push(b);
 		this.segFwd.push(fwd);
 		this.segBwd.push(bwd);
+		this.segBrunnel.push(brunnel ? 1 : 0);
 
 		// Register the segment in every grid cell its bounding box touches.
 		const x0 = Math.floor(Math.min(this.lon[a], this.lon[b]) / SNAP_CELL);
@@ -443,7 +466,7 @@ export class RoutingGraph {
 		to: Coord,
 		options: RouteOptions = {},
 		ensureLoaded?: (lat: number, lon: number) => Promise<void> | null
-	): Promise<Coord[] | null> {
+	): Promise<ProfilePoint[] | null> {
 		// Penalties only ever add to the plain cost, so the A* heuristic stays admissible.
 		const unpavedPenalty = options.avoidUnpaved ? UNPAVED_PENALTY : 1;
 		const hills = options.hills ?? 'neutral';
@@ -524,6 +547,8 @@ export class RoutingGraph {
 
 		const dist = new Map<number, number>();
 		const prev = new Map<number, number>();
+		/** The edge each node was reached by. */
+		const prevEdge = new Map<number, number>();
 		const heap = new MinHeap();
 		const start = (node: number, cost: number) => {
 			if (cost < (dist.get(node) ?? Infinity)) {
@@ -571,6 +596,7 @@ export class RoutingGraph {
 				if (nd < (dist.get(v) ?? Infinity)) {
 					dist.set(v, nd);
 					prev.set(v, u);
+					prevEdge.set(v, e);
 					const av =
 						au === undefined ? Infinity : au + distM(this.lat[u], this.lon[u], this.lat[v], this.lon[v]);
 					if (av < UTURN_RADIUS_M) along.set(v, av);
@@ -580,26 +606,83 @@ export class RoutingGraph {
 			}
 		}
 
-		if (direct) {
-			return [
-				{ lat: s.lat, lon: s.lon },
-				{ lat: g.lat, lon: g.lon },
-			];
-		}
+		const sp = this.pointOnSeg(s);
+		const gp = this.pointOnSeg(g);
+		if (direct) return dedupe([sp, ...this.densify(sp, gp, this.segBrunnel[s.seg] === 1), gp]);
 		if (bestEnd < 0) return null;
 
-		const path: Coord[] = [];
-		for (let n = bestEnd; n >= 0; n = prev.get(n)) {
-			path.push({ lat: this.lat[n], lon: this.lon[n] });
+		const nodes: number[] = [];
+		for (let n = bestEnd; n >= 0; n = prev.get(n)) nodes.push(n);
+		nodes.reverse();
+
+		const path: ProfilePoint[] = [sp];
+		const append = (p: ProfilePoint, brunnel: boolean) => {
+			path.push(...this.densify(path[path.length - 1], p, brunnel), p);
+		};
+		append(this.nodePoint(nodes[0]), this.segBrunnel[s.seg] === 1);
+		for (let i = 1; i < nodes.length; i++) {
+			append(this.nodePoint(nodes[i]), this.edgeBrunnel[prevEdge.get(nodes[i])] === 1);
 		}
-		path.push({ lat: s.lat, lon: s.lon });
-		path.reverse();
-		path.push({ lat: g.lat, lon: g.lon });
+		append(gp, this.segBrunnel[g.seg] === 1);
 		return dedupe(path);
+	}
+
+	private nodePoint(n: number): ProfilePoint {
+		const ele = this.ele[n];
+		return Number.isNaN(ele) ? { lat: this.lat[n], lon: this.lon[n] } : { lat: this.lat[n], lon: this.lon[n], ele };
+	}
+
+	/** A snapped point, with its height interpolated along its segment. */
+	private pointOnSeg(p: Snap): ProfilePoint {
+		const ele = this.ele[this.segA[p.seg]] * (1 - p.t) + this.ele[this.segB[p.seg]] * p.t;
+		return Number.isNaN(ele) ? { lat: p.lat, lon: p.lon } : { lat: p.lat, lon: p.lon, ele };
+	}
+
+	/**
+	 * Points to add between a and b so the height profile follows the terrain
+	 * within PROFILE_TOLERANCE_M: the terrain is sampled every ELE_SAMPLE_M and
+	 * simplified (Douglas–Peucker on height).  None on bridges and in tunnels,
+	 * whose ends are joined by a straight slope.
+	 */
+	private densify(a: ProfilePoint, b: ProfilePoint, brunnel: boolean): ProfilePoint[] {
+		if (brunnel || a.ele === undefined || b.ele === undefined) return [];
+		const n = Math.floor(distM(a.lat, a.lon, b.lat, b.lon) / ELE_SAMPLE_M);
+		if (n < 2) return [];
+		const h: number[] = [a.ele];
+		for (let i = 1; i < n; i++) {
+			const t = i / n;
+			const v = this.elevationAt(a.lat + t * (b.lat - a.lat), a.lon + t * (b.lon - a.lon));
+			if (Number.isNaN(v)) return [];
+			h.push(v);
+		}
+		h.push(b.ele);
+
+		const keep: number[] = [];
+		const simplify = (i: number, j: number) => {
+			let worst = -1;
+			let worstD = PROFILE_TOLERANCE_M;
+			for (let k = i + 1; k < j; k++) {
+				const line = h[i] + ((h[j] - h[i]) * (k - i)) / (j - i);
+				const d = Math.abs(h[k] - line);
+				if (d > worstD) {
+					worstD = d;
+					worst = k;
+				}
+			}
+			if (worst < 0) return;
+			simplify(i, worst);
+			keep.push(worst);
+			simplify(worst, j);
+		};
+		simplify(0, n);
+		return keep.map((k) => {
+			const t = k / n;
+			return { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon), ele: h[k] };
+		});
 	}
 }
 
 /** Drop consecutive duplicate points (a snap that lands exactly on a node). */
-function dedupe(path: Coord[]): Coord[] {
+function dedupe<T extends Coord>(path: T[]): T[] {
 	return path.filter((p, i) => i === 0 || p.lat !== path[i - 1].lat || p.lon !== path[i - 1].lon);
 }

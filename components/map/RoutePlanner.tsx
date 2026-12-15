@@ -5,11 +5,10 @@
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import L from 'leaflet';
-import { getElevations } from 'lib/elevation';
 import type { Coord, CourseData } from 'lib/gpx_parser';
 import { rideRepository } from 'lib/orm';
 import { extractAllGpsPoints, getPopularityWaypoints } from 'lib/popularity_routing';
-import { getRoute, type HillPreference } from 'lib/routing';
+import { getElevations, getRoute, type HillPreference } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -651,59 +650,20 @@ export default function RoutePlanner({
 		// If all points already have elevation, nothing to fetch.
 		if (missingIndices.length === 0) return;
 
-		// Subsample the missing-elevation points to avoid excessive API calls.
-		// We query at most ~200 evenly-spaced missing points and interpolate
-		// between them for the remaining gaps.
+		// Routed legs come with heights; look up the rest (straight-line legs,
+		// imported tracks without heights) in the same elevation tiles.  It's
+		// local and cached, so every missing point is looked up directly.
 		const requestId = ++elevationRequestRef.current;
-		const MAX_QUERY = 200;
-		let sampledMissingIndices: number[];
-		if (missingIndices.length <= MAX_QUERY) {
-			sampledMissingIndices = missingIndices;
-		} else {
-			const stride = Math.max(1, Math.floor(missingIndices.length / MAX_QUERY));
-			sampledMissingIndices = [];
-			for (let i = 0; i < missingIndices.length; i += stride) {
-				sampledMissingIndices.push(missingIndices[i]);
-			}
-			if (sampledMissingIndices[sampledMissingIndices.length - 1] !== missingIndices[missingIndices.length - 1]) {
-				sampledMissingIndices.push(missingIndices[missingIndices.length - 1]);
-			}
-		}
-
-		const sampledCoords = sampledMissingIndices.map((i) => fullPath[i]);
-
-		getElevations(sampledCoords, abortCtrl.signal)
+		getElevations(missingIndices.map((i) => fullPath[i]))
 			.then((elevations) => {
 				if (requestId !== elevationRequestRef.current) return;
 				if (abortCtrl.signal.aborted) return;
 
-				// Map sampled results back: index in fullPath → fetched ele.
-				const fetchedEle = new Map<number, number>();
-				sampledMissingIndices.forEach((idx, j) => fetchedEle.set(idx, elevations[j]));
-
-				// Build full elevation array: keep existing ele, fill gaps
-				// by interpolating between the nearest fetched samples.
 				const enrichedPath: EleCoord[] = fullPath.map((pt) => ({ ...pt }));
-
-				// First, stamp fetched values.
-				for (const [idx, ele] of fetchedEle) {
-					enrichedPath[idx].ele = ele;
-				}
-
-				// Linearly interpolate the remaining missing points that sit
-				// between two fetched samples.
-				for (let s = 0; s < sampledMissingIndices.length - 1; s++) {
-					const startIdx = sampledMissingIndices[s];
-					const endIdx = sampledMissingIndices[s + 1];
-					const startEle = elevations[s];
-					const endEle = elevations[s + 1];
-					const span = endIdx - startIdx;
-					for (let j = startIdx + 1; j < endIdx; j++) {
-						if (enrichedPath[j].ele != null) continue; // already known
-						const t = (j - startIdx) / span;
-						enrichedPath[j].ele = startEle + t * (endEle - startEle);
-					}
-				}
+				missingIndices.forEach((idx, j) => {
+					const ele = elevations[j];
+					if (ele != null) enrichedPath[idx].ele = ele;
+				});
 
 				// Populate the cache so the next immediate emit already has
 				// elevation for these coordinates.

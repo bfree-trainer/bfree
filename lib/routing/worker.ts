@@ -14,7 +14,7 @@
 
 import type { Coord } from '../gpx_parser';
 import { ElevationTiles } from './dem';
-import { distM, type OsmChunk, RoutingGraph } from './graph';
+import { distM, type OsmChunk, type ProfilePoint, RoutingGraph } from './graph';
 import { overpassSource } from './overpass_source';
 import type { RouteOptions } from './profile';
 import type { RoadSource, SourceConfig } from './source';
@@ -22,13 +22,20 @@ import { vectorSource } from './vector_source';
 
 export type RouteRequest = {
 	id: number;
+	kind: 'route';
 	waypoints: Coord[];
 	source: SourceConfig;
 	/** Terrarium elevation tile URL template, or '' to ignore hills. */
 	elevationUrl: string;
 	options: RouteOptions;
 };
-export type RouteResponse = { id: number; ok: true; route: Coord[] } | { id: number; ok: false; error: string };
+/** Terrain heights at given points, for routes the router didn't make itself. */
+export type ElevationRequest = { id: number; kind: 'elevations'; points: Coord[]; elevationUrl: string };
+export type WorkerRequest = RouteRequest | ElevationRequest;
+export type WorkerResponse =
+	| { id: number; ok: true; route: ProfilePoint[] }
+	| { id: number; ok: true; elevations: (number | null)[] }
+	| { id: number; ok: false; error: string };
 
 /** Legs longer than this need intermediate waypoints. */
 const MAX_LEG_M = 150_000;
@@ -48,13 +55,36 @@ let dem: ElevationTiles | null;
 let graph: RoutingGraph;
 let loaded: Set<string>;
 
+const demByUrl = new Map<string, ElevationTiles>();
+
+/** The (shared) elevation tiles for a URL template, or null for none. */
+function getDem(url: string): ElevationTiles | null {
+	if (!url) return null;
+	let tiles = demByUrl.get(url);
+	if (!tiles) {
+		tiles = new ElevationTiles(url);
+		demByUrl.set(url, tiles);
+	}
+	return tiles;
+}
+
+async function elevations(req: ElevationRequest): Promise<(number | null)[]> {
+	const tiles = getDem(req.elevationUrl);
+	if (!tiles) return req.points.map(() => null);
+	await tiles.ensurePoints(req.points);
+	return req.points.map(({ lat, lon }) => {
+		const h = tiles.at(lat, lon);
+		return Number.isNaN(h) ? null : h;
+	});
+}
+
 /** (Re)initialise when the configured data sources change. */
 function selectSource(config: SourceConfig, elevationUrl: string) {
 	const id = `${config.type}:${config.url}|${elevationUrl}`;
 	if (id === sourceId) return;
 	sourceId = id;
 	source = config.type === 'overpass' ? overpassSource(config.url) : vectorSource(config.url);
-	const tiles = elevationUrl ? new ElevationTiles(elevationUrl) : null;
+	const tiles = getDem(elevationUrl);
 	dem = tiles;
 	graph = new RoutingGraph(tiles ? (lat, lon) => tiles.at(lat, lon) : undefined);
 	loaded = new Set();
@@ -96,7 +126,7 @@ async function ensureTiles(keys: string[]) {
 /** The search pulled in more map data than a leg is allowed. */
 class TooMuchDataError extends Error {}
 
-async function routeLeg(from: Coord, to: Coord, options: RouteOptions): Promise<Coord[]> {
+async function routeLeg(from: Coord, to: Coord, options: RouteOptions): Promise<ProfilePoint[]> {
 	const d = distM(from.lat, from.lon, to.lat, to.lon);
 	if (d > MAX_LEG_M) {
 		throw new Error(`Points are ${Math.round(d / 1000)} km apart; add waypoints in between.`);
@@ -141,15 +171,15 @@ async function routeLeg(from: Coord, to: Coord, options: RouteOptions): Promise<
 	return route;
 }
 
-async function handle(req: RouteRequest): Promise<Coord[]> {
+async function handle(req: RouteRequest): Promise<ProfilePoint[]> {
 	selectSource(req.source, req.elevationUrl ?? '');
-	const out: Coord[] = [];
+	const out: ProfilePoint[] = [];
 	for (let i = 0; i + 1 < req.waypoints.length; i++) {
 		// Each leg after the first carries on from where the previous one arrived.
 		const approach = out.length >= 2 ? out[out.length - 2] : req.options?.approach;
 		const from = req.waypoints[i];
 		const to = req.waypoints[i + 1];
-		let leg: Coord[];
+		let leg: ProfilePoint[];
 		try {
 			leg = await routeLeg(from, to, { ...req.options, approach });
 		} catch (err) {
@@ -169,12 +199,15 @@ async function handle(req: RouteRequest): Promise<Coord[]> {
 // same tiles twice.
 let queue: Promise<unknown> = Promise.resolve();
 
-self.onmessage = (ev: MessageEvent<RouteRequest>) => {
+self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
 	const req = ev.data;
 	queue = queue.then(async () => {
-		let msg: RouteResponse;
+		let msg: WorkerResponse;
 		try {
-			msg = { id: req.id, ok: true, route: await handle(req) };
+			msg =
+				req.kind === 'elevations'
+					? { id: req.id, ok: true, elevations: await elevations(req) }
+					: { id: req.id, ok: true, route: await handle(req) };
 		} catch (err) {
 			msg = { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) };
 		}
