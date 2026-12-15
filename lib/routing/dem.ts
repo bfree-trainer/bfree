@@ -37,14 +37,29 @@ export class ElevationTiles {
 		const [x0, y0] = tileXY(n, w);
 		const [x1, y1] = tileXY(s, e);
 		const keys: string[] = [];
-		const waits: Promise<void>[] = [];
 		for (let x = Math.floor(x0); x <= Math.floor(x1); x++) {
-			for (let y = Math.floor(y0); y <= Math.floor(y1); y++) {
-				const key = `${DEM_ZOOM}/${x}/${y}`;
-				const inFlight = this.loading.get(key);
-				if (inFlight) waits.push(inFlight);
-				else if (!this.grids.has(key)) keys.push(key);
-			}
+			for (let y = Math.floor(y0); y <= Math.floor(y1); y++) keys.push(`${DEM_ZOOM}/${x}/${y}`);
+		}
+		await this.load(keys);
+	}
+
+	/** Load the tiles under a set of points (not their whole bounding box). */
+	async ensurePoints(points: readonly { lat: number; lon: number }[]): Promise<void> {
+		const keys = new Set<string>();
+		for (const { lat, lon } of points) {
+			const [fx, fy] = tileXY(lat, lon);
+			keys.add(`${DEM_ZOOM}/${Math.floor(fx)}/${Math.floor(fy)}`);
+		}
+		await this.load([...keys]);
+	}
+
+	private async load(wanted: string[]): Promise<void> {
+		const keys: string[] = [];
+		const waits: Promise<void>[] = [];
+		for (const key of wanted) {
+			const inFlight = this.loading.get(key);
+			if (inFlight) waits.push(inFlight);
+			else if (!this.grids.has(key)) keys.push(key);
 		}
 		const mine = new Map<string, () => void>();
 		for (const key of keys) {
