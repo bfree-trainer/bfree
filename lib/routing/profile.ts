@@ -20,12 +20,22 @@ export type WayProfile = {
 	backward: number;
 	/** Gravel, dirt or similar: avoidable on request. */
 	unpaved: boolean;
+	/** On a bridge or in a tunnel, where the terrain height isn't the road's. */
+	brunnel: boolean;
 };
+
+export type HillPreference = 'avoid' | 'neutral' | 'seek';
 
 /** Options that can change per routing request without rebuilding the graph. */
 export type RouteOptions = {
 	/** Stay off gravel, dirt and other unpaved surfaces wherever possible. */
 	avoidUnpaved?: boolean;
+	/**
+	 * How to treat climbing: `avoid` takes long detours around hills, `seek`
+	 * prefers roads that go uphill, and the default `neutral` only counts the
+	 * time climbing takes.
+	 */
+	hills?: HillPreference;
 	/** A* heuristic weight; see `HEURISTIC_WEIGHT`.  For tuning and tests. */
 	heuristicWeight?: number;
 	/**
@@ -42,6 +52,29 @@ export type RouteOptions = {
  * route still uses it instead of failing.
  */
 export const UNPAVED_PENALTY = 50;
+
+/**
+ * Neutral hill cost, in perceived seconds per metre climbed: roughly the
+ * extra time a metre of climbing takes at a moderate effort.
+ */
+export const CLIMB_NEUTRAL_S_PER_M = 3;
+/**
+ * When avoiding hills, an uphill road costs `1 + AVOID_LINEAR * grade +
+ * AVOID_QUADRATIC * grade²` times as much as a flat one: 3.5× at 5 %, 7× at
+ * 10 %.  A multiplier keeps a hilly route within a few times the cost of a
+ * flat one, so in mountains, where every way climbs, the search still
+ * settles instead of exploring for tens of kilometres.
+ */
+export const AVOID_LINEAR = 40;
+export const AVOID_QUADRATIC = 200;
+/**
+ * When seeking hills, roads that don't climb cost this many times more; the
+ * extra fades out as the grade rises to `SEEK_FULL_GRADE`.  A multiplier
+ * rather than a discount keeps costs at or above the plain profile, so the
+ * A* heuristic stays a lower bound.
+ */
+export const SEEK_FLAT_FACTOR = 2.5;
+export const SEEK_FULL_GRADE = 0.06;
 
 /** Highway types requested from OSM.  Everything else is ignored. */
 export const ROUTABLE_HIGHWAYS = [
@@ -292,5 +325,6 @@ export function wayProfile(tags: WayTags): WayProfile | null {
 	}
 	if (tags['oneway:bicycle'] === 'yes') backward = push;
 
-	return { forward, backward, unpaved: isUnpaved(tags) };
+	const brunnel = (!!tags.bridge && tags.bridge !== 'no') || (!!tags.tunnel && tags.tunnel !== 'no');
+	return { forward, backward, unpaved: isUnpaved(tags), brunnel };
 }

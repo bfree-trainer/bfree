@@ -4,7 +4,7 @@
 
 import type { Coord } from '../gpx_parser';
 import { getOsrmRoute } from './osrm';
-import type { RouteOptions } from './profile';
+import type { HillPreference, RouteOptions } from './profile';
 import type { RouteRequest, RouteResponse } from './worker';
 
 let worker: Worker | null = null;
@@ -42,6 +42,7 @@ function routeLocally(waypoints: Coord[], options: RouteOptions): Promise<Coord[
 		source: process.env.NEXT_PUBLIC_OVERPASS_URL
 			? { type: 'overpass', url: process.env.NEXT_PUBLIC_OVERPASS_URL }
 			: { type: 'vector', url: process.env.NEXT_PUBLIC_ROUTING_TILES_URL },
+		elevationUrl: process.env.NEXT_PUBLIC_ELEVATION_TILES_URL ?? '',
 		options,
 	};
 	return new Promise((resolve, reject) => {
@@ -64,7 +65,7 @@ function routeLocally(waypoints: Coord[], options: RouteOptions): Promise<Coord[
  * @returns Route coordinates, including all intermediate points.
  * @throws Error if no route can be found or map data can't be loaded.
  */
-export type { RouteOptions };
+export type { HillPreference, RouteOptions };
 
 export async function getRoute(waypoints: Coord[], options: RouteOptions = {}): Promise<Coord[]> {
 	if (waypoints.length < 2) return waypoints;
