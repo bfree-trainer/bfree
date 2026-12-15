@@ -108,7 +108,9 @@ async function handle(req: RouteRequest): Promise<Coord[]> {
 	selectSource(req.source);
 	const out: Coord[] = [];
 	for (let i = 0; i + 1 < req.waypoints.length; i++) {
-		const leg = await routeLeg(req.waypoints[i], req.waypoints[i + 1], req.options ?? {});
+		// Each leg after the first carries on from where the previous one arrived.
+		const approach = out.length >= 2 ? out[out.length - 2] : req.options?.approach;
+		const leg = await routeLeg(req.waypoints[i], req.waypoints[i + 1], { ...req.options, approach });
 		const last = out[out.length - 1];
 		const first = leg[0];
 		out.push(...(last && first && last.lat === first.lat && last.lon === first.lon ? leg.slice(1) : leg));

@@ -456,10 +456,25 @@ export default function RoutePlanner({
 	}, [popularityRouting]);
 
 	/**
+	 * The point just before the end of `segments[idx]`: where the rider comes
+	 * from as they reach waypoint `idx`.  The next leg uses it to ride on
+	 * instead of turning back.
+	 */
+	const approachTo = (segments: Coord[][], idx: number): Coord | undefined => {
+		if (idx < 1) return undefined;
+		const path = segments.slice(0, idx + 1).flat();
+		const end = path[path.length - 1];
+		for (let i = path.length - 2; i >= 0; i--) {
+			if (path[i].lat !== end.lat || path[i].lon !== end.lon) return path[i];
+		}
+		return undefined;
+	};
+
+	/**
 	 * Route between two waypoints, optionally injecting popular intermediate
 	 * waypoints when popularity routing is enabled.
 	 */
-	const routeSegment = async (from: Coord, to: Coord): Promise<Coord[]> => {
+	const routeSegment = async (from: Coord, to: Coord, approach?: Coord): Promise<Coord[]> => {
 		let waypoints: Coord[] = [from, to];
 		if (popularityRoutingRef.current && historicalPointsRef.current.length > 0) {
 			const popularWps = getPopularityWaypoints(from, to, historicalPointsRef.current);
@@ -467,7 +482,7 @@ export default function RoutePlanner({
 				waypoints = [from, ...popularWps, to];
 			}
 		}
-		return getRoute(waypoints, { avoidUnpaved: avoidUnpavedRef.current });
+		return getRoute(waypoints, { avoidUnpaved: avoidUnpavedRef.current, approach });
 	};
 
 	// Routing preferences apply to legs routed from now on (new waypoints,
@@ -648,7 +663,7 @@ export default function RoutePlanner({
 
 	/** Re-route the segment bridging the gap left by a deleted waypoint. */
 	const handleDeleteWaypoint = async (index: number) => {
-		const { waypoints, isRouting } = stateRef.current;
+		const { waypoints, segments, isRouting } = stateRef.current;
 		if (isRouting) return;
 
 		const n = waypoints.length;
@@ -663,7 +678,11 @@ export default function RoutePlanner({
 		dispatch({ type: 'SET_ROUTING', value: true });
 		let newSegment: EleCoord[];
 		try {
-			const routeCoords = await routeSegment(waypoints[index - 1], waypoints[index + 1]);
+			const routeCoords = await routeSegment(
+				waypoints[index - 1],
+				waypoints[index + 1],
+				approachTo(segments, index - 1)
+			);
 			newSegment = routeCoords.slice(1);
 		} catch (err) {
 			reportRoutingError(err, 'drew a straight line instead');
@@ -675,7 +694,7 @@ export default function RoutePlanner({
 
 	/** Re-route the segments adjacent to a dragged waypoint. */
 	const handleMoveWaypoint = async (index: number, newWp: Coord) => {
-		const { waypoints, isRouting } = stateRef.current;
+		const { waypoints, segments, isRouting } = stateRef.current;
 		if (isRouting) return;
 		dispatch({ type: 'SET_ROUTING', value: true });
 
@@ -684,11 +703,14 @@ export default function RoutePlanner({
 
 		try {
 			if (index > 0) {
-				const routeCoords = await routeSegment(waypoints[index - 1], newWp);
+				const routeCoords = await routeSegment(waypoints[index - 1], newWp, approachTo(segments, index - 1));
 				prevSegment = routeCoords.slice(1);
 			}
 			if (index < waypoints.length - 1) {
-				const routeCoords = await routeSegment(newWp, waypoints[index + 1]);
+				const approach = prevSegment
+					? approachTo([...segments.slice(0, index), prevSegment], index)
+					: approachTo(segments, index);
+				const routeCoords = await routeSegment(newWp, waypoints[index + 1], approach);
 				nextSegment = routeCoords.slice(1);
 			}
 		} catch (err) {
@@ -724,7 +746,7 @@ export default function RoutePlanner({
 		click: async (e) => {
 			if (!isPlainMapClick(e)) return;
 			// Use stateRef to avoid stale-closure issues in async handlers.
-			const { isRouting, waypoints } = stateRef.current;
+			const { isRouting, waypoints, segments } = stateRef.current;
 			if (isRouting) return;
 
 			const newWp: Coord = { lat: e.latlng.lat, lon: e.latlng.lng };
@@ -739,7 +761,7 @@ export default function RoutePlanner({
 			const prevWp = waypoints[waypoints.length - 1];
 
 			try {
-				const routeCoords = await routeSegment(prevWp, newWp);
+				const routeCoords = await routeSegment(prevWp, newWp, approachTo(segments, waypoints.length - 1));
 				// Drop the first coordinate (it equals prevWp) to avoid duplication.
 				dispatch({ type: 'ADD_POINT', waypoint: newWp, segment: routeCoords.slice(1) });
 			} catch (err) {

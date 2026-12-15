@@ -30,6 +30,37 @@ export function distM(lat1: number, lon1: number, lat2: number, lon2: number): n
  */
 const HEURISTIC_WEIGHT = 2.5;
 
+/**
+ * Extra cost, in perceived seconds, of leaving a mid-route waypoint back the
+ * way the rider arrived.  Big enough that riding on to the next junction and
+ * turning there wins unless that is a detour of roughly 2–3 km; not a ban, so
+ * a waypoint at the end of a dead end still routes.
+ */
+const UTURN_PENALTY = 600;
+/** A departure this many degrees or more off the arrival heading counts as turning back. */
+const UTURN_ANGLE = 135;
+/**
+ * Turning back counts for this many metres ridden from the waypoint, so the
+ * route can't dodge the penalty by riding on a little and coming straight
+ * back along a parallel way (a footway, the other carriageway).  Shorter than
+ * a lap of a typical block, so riding round the block and back past the
+ * waypoint isn't penalised.
+ */
+const UTURN_RADIUS_M = 150;
+
+/** Compass bearing from one point to another, degrees, local flat approximation. */
+function bearing(aLat: number, aLon: number, bLat: number, bLon: number): number {
+	const x = (bLon - aLon) * Math.cos(((aLat + bLat) / 2) * DEG);
+	const y = bLat - aLat;
+	return Math.atan2(x, y) / DEG;
+}
+
+/** Absolute difference between two bearings, 0–180 degrees. */
+function angleDiff(a: number, b: number): number {
+	const d = Math.abs(a - b) % 360;
+	return d > 180 ? 360 - d : d;
+}
+
 /** Grid cell size of the snapping index, degrees (≈ 220 m north-south). */
 const SNAP_CELL = 0.002;
 /** Waypoints farther than this from any routable way are rejected. */
@@ -342,13 +373,26 @@ export class RoutingGraph {
 		const fwdCost = (seg: number) => (this.segFwd[seg] >= 0 ? cost(this.segFwd[seg]) : -1);
 		const bwdCost = (seg: number) => (this.segBwd[seg] >= 0 ? cost(this.segBwd[seg]) : -1);
 
+		// No U-turns at a mid-route waypoint: penalise heading back the way the
+		// rider arrived while still close to the start point.
+		const ap = options.approach;
+		const arrival = ap && distM(ap.lat, ap.lon, s.lat, s.lon) > 0.5 ? bearing(ap.lat, ap.lon, s.lat, s.lon) : null;
+		const turnBack = (aLat: number, aLon: number, bLat: number, bLon: number) =>
+			arrival !== null &&
+			distM(aLat, aLon, bLat, bLon) > 0.5 &&
+			angleDiff(arrival, bearing(aLat, aLon, bLat, bLon)) >= UTURN_ANGLE
+				? UTURN_PENALTY
+				: 0;
+		/** Metres ridden from the start point, while it's under UTURN_RADIUS_M. */
+		const along = new Map<number, number>();
+
 		// Both points on the same segment, and the direction between them is allowed.
 		let best = Infinity;
 		let direct = false;
 		if (s.seg === g.seg) {
 			const c = g.t >= s.t ? fwdCost(s.seg) : bwdCost(s.seg);
 			if (c >= 0) {
-				best = Math.abs(g.t - s.t) * c;
+				best = Math.abs(g.t - s.t) * c + turnBack(s.lat, s.lon, g.lat, g.lon);
 				direct = true;
 			}
 		}
@@ -374,13 +418,19 @@ export class RoutingGraph {
 			if (cost < (dist.get(node) ?? Infinity)) {
 				dist.set(node, cost);
 				prev.set(node, -1);
+				const a = distM(s.lat, s.lon, this.lat[node], this.lon[node]);
+				if (a < UTURN_RADIUS_M) along.set(node, a);
+				else along.delete(node);
 				heap.push(cost + h(node), node);
 			}
 		};
 		const sf = fwdCost(s.seg);
 		const sb = bwdCost(s.seg);
-		if (sf >= 0) start(sB, (1 - s.t) * sf);
-		if (sb >= 0) start(sA, s.t * sb);
+		if (sf >= 0) start(sB, (1 - s.t) * sf + turnBack(s.lat, s.lon, this.lat[sB], this.lon[sB]));
+		if (sb >= 0) start(sA, s.t * sb + turnBack(s.lat, s.lon, this.lat[sA], this.lon[sA]));
+		// A start exactly on a node departs along any of that node's edges.
+		if (s.t === 0) start(sA, 0);
+		if (s.t === 1) start(sB, 0);
 
 		let bestEnd = -1;
 		const closed = new Set<number>();
@@ -402,12 +452,18 @@ export class RoutingGraph {
 				direct = false;
 			}
 
+			const au = along.get(u);
 			for (const e of this.adj[u]) {
 				const v = this.edgeTo[e];
-				const nd = du + cost(e);
+				let nd = du + cost(e);
+				if (au !== undefined) nd += turnBack(this.lat[u], this.lon[u], this.lat[v], this.lon[v]);
 				if (nd < (dist.get(v) ?? Infinity)) {
 					dist.set(v, nd);
 					prev.set(v, u);
+					const av =
+						au === undefined ? Infinity : au + distM(this.lat[u], this.lon[u], this.lat[v], this.lon[v]);
+					if (av < UTURN_RADIUS_M) along.set(v, av);
+					else along.delete(v);
 					heap.push(nd + h(v), v);
 				}
 			}
