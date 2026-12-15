@@ -13,13 +13,21 @@
 
 export type WayTags = Record<string, string>;
 
+export enum SurfaceClass {
+	Paved = 0,
+	/** Footways and paths that may or may not be smooth: tagged paved, or not tagged at all. */
+	Doubtful = 1,
+	/** Gravel, dirt, rough trails and the like. */
+	Unpaved = 2,
+}
+
 export type WayProfile = {
 	/** Cost multiplier per metre going along the way's node order, or 0 if forbidden. */
 	forward: number;
 	/** Cost multiplier per metre going against the node order, or 0 if forbidden. */
 	backward: number;
-	/** Gravel, dirt or similar: avoidable on request. */
-	unpaved: boolean;
+	/** What riding on it is like, for avoiding gravel on request. */
+	surface: SurfaceClass;
 	/** On a bridge or in a tunnel, where the terrain height isn't the road's. */
 	brunnel: boolean;
 	/** A main road (tertiary or bigger), built to a moderate grade. */
@@ -60,6 +68,11 @@ export type RouteOptions = {
  * route still uses it instead of failing.
  */
 export const UNPAVED_PENALTY = 50;
+/**
+ * The same for doubtful surfaces: mild, so crossings and park paths remain
+ * usable, but enough to prefer a real road of reasonable length.
+ */
+export const DOUBTFUL_PENALTY = 3;
 
 /**
  * Neutral hill cost, in perceived seconds per metre climbed: roughly the
@@ -154,6 +167,7 @@ export const RELEVANT_TAGS = [
 	'surface',
 	'tracktype',
 	'smoothness',
+	'mtb:scale',
 	'area',
 ];
 
@@ -249,6 +263,18 @@ const SMOOTHNESS_SPEED: Record<string, number> = {
 	impassable: 0,
 };
 
+/**
+ * Speed caps by mountain bike difficulty (`mtb:scale`, first digit).  Grade 0
+ * is easy riding; from 1 up there are roots, stones and steps, whatever the
+ * surface is called: ancient Roman roads, for one, are "paving stones".
+ */
+const MTB_SCALE_SPEED = [Infinity, 9, 6, 4, 3, 3, 3];
+
+function mtbScale(tags: WayTags): number {
+	const scale = Number.parseInt(tags['mtb:scale'], 10);
+	return Number.isNaN(scale) ? 0 : Math.max(0, Math.min(scale, MTB_SCALE_SPEED.length - 1));
+}
+
 /** Surfaces that count as paved even though they slow you down. */
 const PAVED_SURFACES = new Set([
 	'paved',
@@ -268,12 +294,20 @@ const PAVED_SURFACES = new Set([
 /** Highway types that are usually unpaved when the surface isn't tagged. */
 const USUALLY_UNPAVED = new Set(['track', 'path', 'bridleway']);
 
-function isUnpaved(tags: WayTags): boolean {
-	const surface = tags.surface;
-	if (surface) return !PAVED_SURFACES.has(surface);
-	const tracktype = tags.tracktype;
-	if (tracktype) return tracktype !== 'grade1';
-	return USUALLY_UNPAVED.has(tags.highway);
+/** Highway types where "paved" or no surface tag says little about how it rides. */
+const DOUBTFUL_WHEN_PAVED = new Set(['footway', 'path', 'steps']);
+
+function surfaceClass(tags: WayTags): SurfaceClass {
+	if (mtbScale(tags) >= 1) return SurfaceClass.Unpaved;
+	const { surface, tracktype, highway } = tags;
+	let unpaved: boolean;
+	if (surface) unpaved = !PAVED_SURFACES.has(surface);
+	else if (tracktype) unpaved = tracktype !== 'grade1';
+	else unpaved = USUALLY_UNPAVED.has(highway);
+	if (unpaved) return SurfaceClass.Unpaved;
+	// Signed cycle routes are built for riding.
+	if (DOUBTFUL_WHEN_PAVED.has(highway) && tags.bicycle !== 'designated') return SurfaceClass.Doubtful;
+	return SurfaceClass.Paved;
 }
 
 const YES = new Set(['yes', 'designated', 'permissive', 'destination']);
@@ -332,7 +366,8 @@ export function wayProfile(tags: WayTags): WayProfile | null {
 	const surfaceCap = Math.min(
 		SURFACE_SPEED[tags.surface] ?? Infinity,
 		TRACKTYPE_SPEED[tags.tracktype] ?? Infinity,
-		SMOOTHNESS_SPEED[tags.smoothness] ?? Infinity
+		SMOOTHNESS_SPEED[tags.smoothness] ?? Infinity,
+		MTB_SCALE_SPEED[mtbScale(tags)]
 	);
 	if (surfaceCap === 0) return null;
 	if (speed > surfaceCap) speed = surfaceCap;
@@ -362,5 +397,5 @@ export function wayProfile(tags: WayTags): WayProfile | null {
 	if (tags['oneway:bicycle'] === 'yes') backward = push;
 
 	const brunnel = (!!tags.bridge && tags.bridge !== 'no') || (!!tags.tunnel && tags.tunnel !== 'no');
-	return { forward, backward, unpaved: isUnpaved(tags), brunnel, mainRoad: MAIN_ROADS.has(highway) };
+	return { forward, backward, surface: surfaceClass(tags), brunnel, mainRoad: MAIN_ROADS.has(highway) };
 }

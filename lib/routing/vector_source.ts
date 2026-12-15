@@ -85,6 +85,7 @@ function omtToOsmTags(p: Record<string, unknown>): WayTags | null {
 	for (const k of ['bicycle', 'foot', 'access', 'surface'] as const) {
 		if (typeof p[k] === 'string') tags[k] = p[k] as string;
 	}
+	if (p.mtb_scale !== undefined) tags['mtb:scale'] = String(p.mtb_scale);
 	return tags;
 }
 
