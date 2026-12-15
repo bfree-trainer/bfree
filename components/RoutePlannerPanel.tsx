@@ -34,6 +34,7 @@ import haversine from 'lib/haversine';
 import type { PersistedCourse } from 'lib/orm';
 import { courseRepository, rideRepository } from 'lib/orm';
 import { rideTracks } from 'lib/ride_tracks';
+import type { HillPreference } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
 import { smartDistanceUnitFormat } from 'lib/units';
 import { parseXmlFile } from 'lib/xml_parser';
@@ -65,6 +66,8 @@ const DynamicHeatmapLayer = dynamic<RideHeatmapLayerArgs>(() => import('./map/Ri
 
 const DEFAULT_COURSE_NAME = 'Untitled';
 const AVOID_UNPAVED_KEY = 'bfree.routing.avoidUnpaved';
+const HILLS_KEY = 'bfree.routing.hills';
+const HILL_PREFERENCES: readonly HillPreference[] = ['neutral', 'avoid', 'seek'];
 const SHOW_HEATMAP_KEY = 'bfree.planner.showHeatmap';
 
 /** Width of the details sidebar on wide screens. */
@@ -234,12 +237,15 @@ export default function RoutePlannerPanel({
 	const [routePlannerKey, setRoutePlannerKey] = useState(0);
 	const [routingMode, setRoutingMode] = useState<'roads' | 'popular'>('roads');
 	const [avoidUnpaved, setAvoidUnpaved] = useState(false);
+	const [hills, setHills] = useState<HillPreference>('neutral');
 	const [showHeatmap, setShowHeatmap] = useState(false);
 	// Remember the surface preference between visits.  Read after mount so
 	// the server-rendered markup matches the first client render.
 	useEffect(() => {
 		try {
 			setAvoidUnpaved(localStorage.getItem(AVOID_UNPAVED_KEY) === '1');
+			const storedHills = localStorage.getItem(HILLS_KEY) as HillPreference | null;
+			if (storedHills && HILL_PREFERENCES.includes(storedHills)) setHills(storedHills);
 			setShowHeatmap(localStorage.getItem(SHOW_HEATMAP_KEY) === '1');
 		} catch {
 			// Storage unavailable (e.g. private mode): keep the default.
@@ -249,6 +255,14 @@ export default function RoutePlannerPanel({
 		setAvoidUnpaved(value);
 		try {
 			localStorage.setItem(AVOID_UNPAVED_KEY, value ? '1' : '0');
+		} catch {
+			// Not persisted; the choice still applies to this session.
+		}
+	};
+	const handleHillsChange = (value: HillPreference) => {
+		setHills(value);
+		try {
+			localStorage.setItem(HILLS_KEY, value);
 		} catch {
 			// Not persisted; the choice still applies to this session.
 		}
@@ -548,6 +562,24 @@ export default function RoutePlannerPanel({
 							</Select>
 						)}
 						{editMode && (
+							<Select
+								size="small"
+								value={hills}
+								onChange={(e) => handleHillsChange(e.target.value as HillPreference)}
+								inputProps={{ 'aria-label': 'Hills' }}
+								sx={{
+									minWidth: 150,
+									order: { xs: 10, sm: 0 },
+									flex: { xs: 1, sm: 'none' },
+									'& .MuiSelect-select': { py: '6.5px' },
+								}}
+							>
+								<MenuItem value="neutral">Any hills</MenuItem>
+								<MenuItem value="avoid">Avoid hills</MenuItem>
+								<MenuItem value="seek">Seek climbs</MenuItem>
+							</Select>
+						)}
+						{editMode && (
 							<FormControlLabel
 								control={
 									<Switch
@@ -620,6 +652,7 @@ export default function RoutePlannerPanel({
 									initialCourse={course}
 									popularityRouting={routingMode === 'popular'}
 									avoidUnpaved={avoidUnpaved}
+									hills={hills}
 									onRoutingError={showError}
 								/>
 							) : null}

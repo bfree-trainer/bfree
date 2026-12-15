@@ -2,15 +2,18 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import Box from '@mui/material/Box';
+import CircularProgress from '@mui/material/CircularProgress';
 import L from 'leaflet';
 import { getElevations } from 'lib/elevation';
 import type { Coord, CourseData } from 'lib/gpx_parser';
 import { rideRepository } from 'lib/orm';
 import { extractAllGpsPoints, getPopularityWaypoints } from 'lib/popularity_routing';
-import { getRoute } from 'lib/routing';
+import { getRoute, type HillPreference } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
-import { useEffect, useReducer, useRef } from 'react';
-import { Marker, Polyline, Popup, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import { useEffect, useReducer, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { CircleMarker, Marker, Polyline, Popup, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 
 // ---------------------------------------------------------------------------
@@ -312,31 +315,83 @@ function RoutePlannerControls({
 }
 
 /** Shows a "Finding route…" status badge while the router is working. */
-function RoutingStatusControl({ isRouting }: { isRouting: boolean }) {
+/** After this long, the status says that long or hilly routes take a while. */
+const SLOW_ROUTING_S = 4;
+
+/**
+ * A spinner over the top of the map while a route is being calculated, with
+ * the elapsed time once it takes a while, so a slow route doesn't look like
+ * a click that did nothing.
+ */
+function RoutingStatus({ isRouting }: { isRouting: boolean }) {
 	const map = useMap();
+	const [elapsed, setElapsed] = useState(0);
 
 	useEffect(() => {
 		if (!isRouting) return;
-
-		const StatusCtrl = L.Control.extend({
-			onAdd() {
-				const container = L.DomUtil.create('div', 'leaflet-control');
-				container.style.cssText =
-					`background:${routeColors.routeLine};color:#fff;padding:5px 12px;border-radius:4px;` +
-					'font-size:12px;font-weight:500;box-shadow:0 1px 5px rgba(0,0,0,0.3);pointer-events:none;';
-				container.innerHTML = 'Finding route\u2026';
-				return container;
-			},
-		});
-
-		const ctrl = new StatusCtrl({ position: 'topright' });
-		ctrl.addTo(map);
+		setElapsed(0);
+		const started = Date.now();
+		const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+		const container = map.getContainer();
+		container.style.cursor = 'progress';
 		return () => {
-			ctrl.remove();
+			clearInterval(timer);
+			container.style.cursor = 'crosshair';
 		};
 	}, [map, isRouting]);
 
-	return null;
+	if (!isRouting) return null;
+	const slow = elapsed >= SLOW_ROUTING_S;
+	return createPortal(
+		<Box
+			role="status"
+			aria-live="polite"
+			sx={{
+				position: 'absolute',
+				top: 12,
+				left: '50%',
+				transform: 'translateX(-50%)',
+				zIndex: 1000,
+				pointerEvents: 'none',
+				display: 'flex',
+				alignItems: 'center',
+				gap: 1.25,
+				px: 2,
+				py: 1,
+				borderRadius: 999,
+				bgcolor: routeColors.routeLine,
+				color: '#fff',
+				boxShadow: 3,
+				fontSize: 14,
+				fontWeight: 500,
+				whiteSpace: 'nowrap',
+			}}
+		>
+			<CircularProgress
+				size={18}
+				thickness={5}
+				sx={{
+					color: 'inherit',
+					// Keep a still ring for reduced motion; the elapsed time
+					// still shows that work is going on.
+					'@media (prefers-reduced-motion: reduce)': {
+						animation: 'none',
+						'& circle': { animation: 'none', strokeDasharray: '60px, 200px' },
+					},
+				}}
+			/>
+			<span>
+				Finding route…
+				{slow && ` ${elapsed} s`}
+			</span>
+			{slow && (
+				<Box component="span" sx={{ fontWeight: 400, opacity: 0.85, display: { xs: 'none', sm: 'inline' } }}>
+					Long or hilly routes take longer
+				</Box>
+			)}
+		</Box>,
+		map.getContainer()
+	);
 }
 
 /** Changes the map cursor to a crosshair while the route planner is active. */
@@ -388,6 +443,7 @@ export default function RoutePlanner({
 	initialCourse,
 	popularityRouting = false,
 	avoidUnpaved = false,
+	hills = 'neutral',
 	onRoutingError,
 }: {
 	setCourse: (c: CourseData) => void;
@@ -397,6 +453,8 @@ export default function RoutePlanner({
 	popularityRouting?: boolean;
 	/** When true, routes stay off gravel and other unpaved surfaces where possible. */
 	avoidUnpaved?: boolean;
+	/** Whether routes avoid hills, seek climbs, or just count climbing time. */
+	hills?: HillPreference;
 	/** Called with a user-facing message when a leg can't be routed. */
 	onRoutingError?: (message: string) => void;
 }) {
@@ -413,8 +471,11 @@ export default function RoutePlanner({
 	const onRoutingErrorRef = useRef(onRoutingError);
 	onRoutingErrorRef.current = onRoutingError;
 	const reportRoutingError = (err: unknown, outcome: string) => {
-		console.error(`Routing failed, ${outcome}:`, err);
 		const reason = err instanceof Error ? err.message : String(err);
+		// An expected outcome (e.g. a point far from any road) that the user is
+		// told about, not a bug: a warning, so Next.js's dev overlay doesn't
+		// present it as a crash.
+		console.warn(`Routing failed, ${outcome}: ${reason}`);
 		onRoutingErrorRef.current?.(`${reason.replace(/\.?$/, '.')} ${outcome[0].toUpperCase()}${outcome.slice(1)}.`);
 	};
 
@@ -482,15 +543,27 @@ export default function RoutePlanner({
 				waypoints = [from, ...popularWps, to];
 			}
 		}
-		return getRoute(waypoints, { avoidUnpaved: avoidUnpavedRef.current, approach });
+		return getRoute(waypoints, { avoidUnpaved: avoidUnpavedRef.current, hills: hillsRef.current, approach });
 	};
 
 	// Routing preferences apply to legs routed from now on (new waypoints,
 	// and legs re-routed by moving or deleting a waypoint). Legs already
 	// planned are kept as they are.
+	/** Straight lines standing in for the legs being routed, drawn until they're done. */
+	const [pendingLegs, setPendingLegs] = useState<Coord[][]>([]);
+	/** A newly clicked waypoint, shown until its leg is routed and it's added for real. */
+	const [pendingPoint, setPendingPoint] = useState<Coord | null>(null);
+	useEffect(() => {
+		if (state.isRouting) return;
+		setPendingLegs([]);
+		setPendingPoint(null);
+	}, [state.isRouting]);
+
 	const avoidUnpavedRef = useRef(avoidUnpaved);
+	const hillsRef = useRef(hills);
 	useEffect(() => {
 		avoidUnpavedRef.current = avoidUnpaved;
+		hillsRef.current = hills;
 	});
 
 	// Track whether this is the initial mount — skip the first sync so that
@@ -675,6 +748,7 @@ export default function RoutePlanner({
 		}
 
 		// Middle waypoint: re-route from the previous waypoint to the next one.
+		setPendingLegs([[waypoints[index - 1], waypoints[index + 1]]]);
 		dispatch({ type: 'SET_ROUTING', value: true });
 		let newSegment: EleCoord[];
 		try {
@@ -696,6 +770,12 @@ export default function RoutePlanner({
 	const handleMoveWaypoint = async (index: number, newWp: Coord) => {
 		const { waypoints, segments, isRouting } = stateRef.current;
 		if (isRouting) return;
+		setPendingLegs(
+			[
+				index > 0 && [waypoints[index - 1], newWp],
+				index < waypoints.length - 1 && [newWp, waypoints[index + 1]],
+			].filter((leg): leg is Coord[] => !!leg)
+		);
 		dispatch({ type: 'SET_ROUTING', value: true });
 
 		let prevSegment: Coord[] | undefined;
@@ -757,8 +837,10 @@ export default function RoutePlanner({
 				return;
 			}
 
-			dispatch({ type: 'SET_ROUTING', value: true });
 			const prevWp = waypoints[waypoints.length - 1];
+			setPendingLegs([[prevWp, newWp]]);
+			setPendingPoint(newWp);
+			dispatch({ type: 'SET_ROUTING', value: true });
 
 			try {
 				const routeCoords = await routeSegment(prevWp, newWp, approachTo(segments, waypoints.length - 1));
@@ -781,7 +863,23 @@ export default function RoutePlanner({
 		<>
 			<MapCursorCrosshair />
 			<RoutePlannerControls onUndo={handleUndo} onRedo={handleRedo} onClear={handleClear} />
-			<RoutingStatusControl isRouting={state.isRouting} />
+			<RoutingStatus isRouting={state.isRouting} />
+			{pendingLegs.map((leg, i) => (
+				<Polyline
+					// biome-ignore lint/suspicious/noArrayIndexKey: a short, fixed list redrawn as a whole
+					key={i}
+					positions={leg.map(({ lat, lon }) => [lat, lon] as [number, number])}
+					pathOptions={{ color: routeColors.routeLine, weight: 3, opacity: 0.7, dashArray: '6 8' }}
+				/>
+			))}
+			{pendingPoint && (
+				<CircleMarker
+					center={[pendingPoint.lat, pendingPoint.lon]}
+					// radius is missing from react-leaflet's CircleMarkerProps typings.
+					{...({ radius: 7 } as object)}
+					pathOptions={{ color: routeColors.routeLine, weight: 3, fillColor: '#fff', fillOpacity: 1 }}
+				/>
+			)}
 
 			{routedPath.length > 1 && (
 				<Polyline

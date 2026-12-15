@@ -13,13 +13,21 @@
  */
 
 import type { Coord } from '../gpx_parser';
-import { distM, RoutingGraph } from './graph';
+import { ElevationTiles } from './dem';
+import { distM, type OsmChunk, RoutingGraph } from './graph';
 import { overpassSource } from './overpass_source';
 import type { RouteOptions } from './profile';
 import type { RoadSource, SourceConfig } from './source';
 import { vectorSource } from './vector_source';
 
-export type RouteRequest = { id: number; waypoints: Coord[]; source: SourceConfig; options: RouteOptions };
+export type RouteRequest = {
+	id: number;
+	waypoints: Coord[];
+	source: SourceConfig;
+	/** Terrarium elevation tile URL template, or '' to ignore hills. */
+	elevationUrl: string;
+	options: RouteOptions;
+};
 export type RouteResponse = { id: number; ok: true; route: Coord[] } | { id: number; ok: false; error: string };
 
 /** Legs longer than this need intermediate waypoints. */
@@ -36,28 +44,57 @@ const PRELOAD_PADDING_M = 500;
 
 let sourceId = '';
 let source: RoadSource;
+let dem: ElevationTiles | null;
 let graph: RoutingGraph;
 let loaded: Set<string>;
 
-/** (Re)initialise when the configured data source changes. */
-function selectSource(config: SourceConfig) {
-	const id = `${config.type}:${config.url}`;
+/** (Re)initialise when the configured data sources change. */
+function selectSource(config: SourceConfig, elevationUrl: string) {
+	const id = `${config.type}:${config.url}|${elevationUrl}`;
 	if (id === sourceId) return;
 	sourceId = id;
 	source = config.type === 'overpass' ? overpassSource(config.url) : vectorSource(config.url);
-	graph = new RoutingGraph();
+	const tiles = elevationUrl ? new ElevationTiles(elevationUrl) : null;
+	dem = tiles;
+	graph = new RoutingGraph(tiles ? (lat, lon) => tiles.at(lat, lon) : undefined);
 	loaded = new Set();
+}
+
+/** Load the terrain heights under a chunk of roads. */
+async function ensureElevation(chunk: OsmChunk) {
+	if (!dem || chunk.nodes.length === 0) return;
+	const n = chunk.nodes;
+	let s = Infinity;
+	let w = Infinity;
+	let north = -Infinity;
+	let e = -Infinity;
+	for (let i = 0; i < n.length; i += 3) {
+		s = Math.min(s, n[i + 1]);
+		north = Math.max(north, n[i + 1]);
+		w = Math.min(w, n[i + 2]);
+		e = Math.max(e, n[i + 2]);
+	}
+	await dem.ensure(s, w, north, e);
 }
 
 async function ensureTiles(keys: string[]) {
 	const missing = keys.filter((k) => !loaded.has(k));
 	if (missing.length === 0) return;
+	const chunks: [string, OsmChunk][] = [];
 	await source.load(missing, (key, chunk) => {
-		if (loaded.has(key)) return;
+		chunks.push([key, chunk]);
+	});
+	// Heights must be known before roads are added: climbs are worked out then.
+	await Promise.all(chunks.map(([, chunk]) => ensureElevation(chunk)));
+	for (const [key, chunk] of chunks) {
+		if (loaded.has(key)) continue;
 		graph.addChunk(chunk);
 		loaded.add(key);
-	});
+	}
 }
+
+/** The search pulled in more map data than a leg is allowed. */
+class TooMuchDataError extends Error {}
 
 async function routeLeg(from: Coord, to: Coord, options: RouteOptions): Promise<Coord[]> {
 	const d = distM(from.lat, from.lon, to.lat, to.lon);
@@ -67,7 +104,7 @@ async function routeLeg(from: Coord, to: Coord, options: RouteOptions): Promise<
 
 	let newTiles = 0;
 	const tooMuchData = () =>
-		new Error(
+		new TooMuchDataError(
 			`Couldn't find a route within ${MAX_NEW_TILES_PER_LEG} map tiles of this ${Math.round(d / 1000)} km leg; add a waypoint in between.`
 		);
 	const load = async (keys: string[]) => {
@@ -105,12 +142,22 @@ async function routeLeg(from: Coord, to: Coord, options: RouteOptions): Promise<
 }
 
 async function handle(req: RouteRequest): Promise<Coord[]> {
-	selectSource(req.source);
+	selectSource(req.source, req.elevationUrl ?? '');
 	const out: Coord[] = [];
 	for (let i = 0; i + 1 < req.waypoints.length; i++) {
 		// Each leg after the first carries on from where the previous one arrived.
 		const approach = out.length >= 2 ? out[out.length - 2] : req.options?.approach;
-		const leg = await routeLeg(req.waypoints[i], req.waypoints[i + 1], { ...req.options, approach });
+		const from = req.waypoints[i];
+		const to = req.waypoints[i + 1];
+		let leg: Coord[];
+		try {
+			leg = await routeLeg(from, to, { ...req.options, approach });
+		} catch (err) {
+			// In mountains every way climbs, and avoiding hills can make the
+			// search explore too far.  Better a normal route than none.
+			if (!(err instanceof TooMuchDataError) || req.options?.hills !== 'avoid') throw err;
+			leg = await routeLeg(from, to, { ...req.options, hills: 'neutral', approach });
+		}
 		const last = out[out.length - 1];
 		const first = leg[0];
 		out.push(...(last && first && last.lat === first.lat && last.lon === first.lon ? leg.slice(1) : leg));

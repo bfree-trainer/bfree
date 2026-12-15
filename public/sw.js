@@ -61,9 +61,10 @@ self.addEventListener('fetch', (event) => {
 	const url = new URL(request.url);
 	if (url.pathname.startsWith('/_next/')) return;
 
-	// Vector tiles for route planning are cached by the routing worker in
-	// IndexedDB; caching them here as well would only double the storage.
-	if (url.pathname.endsWith('.pbf')) return;
+	// Road and elevation tiles for route planning are cached by the routing
+	// worker in IndexedDB; caching them here as well would only double the
+	// storage.
+	if (url.pathname.endsWith('.pbf') || url.pathname.includes('/terrarium/')) return;
 
 	const isNavigation = request.mode === 'navigate' || request.destination === 'document';
 

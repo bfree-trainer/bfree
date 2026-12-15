@@ -19,6 +19,12 @@ module.exports = {
 		// OpenFreeMap; point it to a self-hosted copy to drop that dependency.
 		NEXT_PUBLIC_ROUTING_TILES_URL:
 			process.env.NEXT_PUBLIC_ROUTING_TILES_URL || 'https://tiles.openfreemap.org/planet',
+		// Terrain heights for hill-aware routing: Terrarium-encoded elevation
+		// tiles ({z}/{x}/{y} PNG URL template). Defaults to the AWS Open Data
+		// copy; point it to a self-hosted copy to drop that dependency.
+		NEXT_PUBLIC_ELEVATION_TILES_URL:
+			process.env.NEXT_PUBLIC_ELEVATION_TILES_URL ||
+			'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
 		// Optional: use an Overpass API server for road data instead of vector
 		// tiles (full OSM tags, but needs a server that accepts the traffic).
 		NEXT_PUBLIC_OVERPASS_URL: process.env.NEXT_PUBLIC_OVERPASS_URL || '',

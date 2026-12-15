@@ -3,7 +3,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { Coord } from '../gpx_parser';
-import { MAX_SPEED_MS, MIN_FACTOR, type RouteOptions, UNPAVED_PENALTY, type WayTags, wayProfile } from './profile';
+import {
+	AVOID_LINEAR,
+	AVOID_QUADRATIC,
+	CLIMB_NEUTRAL_S_PER_M,
+	MAX_SPEED_MS,
+	MIN_FACTOR,
+	type RouteOptions,
+	SEEK_FLAT_FACTOR,
+	SEEK_FULL_GRADE,
+	UNPAVED_PENALTY,
+	type WayTags,
+	wayProfile,
+} from './profile';
 
 /** A way as delivered by the OSM loader: node ids plus the tags we care about. */
 export type OsmWay = { id: number; nodes: number[]; tags: WayTags };
@@ -60,6 +72,12 @@ function angleDiff(a: number, b: number): number {
 	const d = Math.abs(a - b) % 360;
 	return d > 180 ? 360 - d : d;
 }
+
+/** Terrain height is sampled at most this far apart along a road to find its climbs. */
+const ELE_SAMPLE_M = 25;
+
+/** Terrain height in metres at a point, or NaN if unknown. */
+export type ElevationAt = (lat: number, lon: number) => number;
 
 /** Grid cell size of the snapping index, degrees (≈ 220 m north-south). */
 const SNAP_CELL = 0.002;
@@ -147,6 +165,8 @@ export class RoutingGraph {
 	private nodeIndex = new Map<number, number>();
 	private lat: number[] = [];
 	private lon: number[] = [];
+	/** Per node: height in metres, NaN if unknown. */
+	private ele: number[] = [];
 	/** Per node: outgoing directed edges as indexes into the edge arrays. */
 	private adj: number[][] = [];
 	/** Union-find over nodes (undirected connectivity) with component sizes. */
@@ -157,6 +177,9 @@ export class RoutingGraph {
 	private edgeCost: number[] = [];
 	/** Per edge: 1 if the way is unpaved. */
 	private edgeUnpaved: number[] = [];
+	private edgeLen: number[] = [];
+	/** Per edge: metres climbed riding it (sum of the ups along it). */
+	private edgeClimb: number[] = [];
 
 	/** Undirected segments for snapping; each references its directed edges (or -1). */
 	private segA: number[] = [];
@@ -168,6 +191,9 @@ export class RoutingGraph {
 	private seenWays = new Set<number>();
 	/** Coordinates of nodes that we've seen but no way has referenced yet. */
 	private pendingCoords = new Map<number, [number, number]>();
+
+	/** `elevationAt` gives terrain heights; without it, routes ignore hills. */
+	constructor(private elevationAt: ElevationAt = () => Number.NaN) {}
 
 	get nodeCount() {
 		return this.lat.length;
@@ -190,8 +216,18 @@ export class RoutingGraph {
 			const idx = way.nodes.map((id) => this.node(id));
 			if (idx.some((i) => i < 0)) continue; // incomplete way; a later chunk will have it
 			this.seenWays.add(way.id);
+			// The terrain under a bridge or over a tunnel isn't the road's
+			// height: ride straight from one end to the other instead.
+			if (profile.brunnel && idx.length > 2) this.levelOut(idx);
 			for (let i = 0; i + 1 < idx.length; i++) {
-				this.addSegment(idx[i], idx[i + 1], profile.forward, profile.backward, profile.unpaved);
+				this.addSegment(
+					idx[i],
+					idx[i + 1],
+					profile.forward,
+					profile.backward,
+					profile.unpaved,
+					profile.brunnel
+				);
 			}
 		}
 		this.pendingCoords.clear();
@@ -206,6 +242,7 @@ export class RoutingGraph {
 		this.nodeIndex.set(osmId, i);
 		this.lat.push(c[0]);
 		this.lon.push(c[1]);
+		this.ele.push(this.elevationAt(c[0], c[1]));
 		this.adj.push([]);
 		this.ufParent.push(i);
 		this.ufSize.push(1);
@@ -234,21 +271,70 @@ export class RoutingGraph {
 		return this.ufSize[this.find(node)];
 	}
 
-	private addEdge(from: number, to: number, cost: number, unpaved: boolean): number {
+	/** Interpolate the heights of a way's inner nodes linearly between its ends. */
+	private levelOut(idx: number[]) {
+		const first = idx[0];
+		const last = idx[idx.length - 1];
+		const dists = [0];
+		for (let i = 1; i < idx.length; i++) {
+			const a = idx[i - 1];
+			const b = idx[i];
+			dists.push(dists[i - 1] + distM(this.lat[a], this.lon[a], this.lat[b], this.lon[b]));
+		}
+		const total = dists[dists.length - 1];
+		if (total <= 0) return;
+		for (let i = 1; i + 1 < idx.length; i++) {
+			const t = dists[i] / total;
+			this.ele[idx[i]] = this.ele[first] * (1 - t) + this.ele[last] * t;
+		}
+	}
+
+	/**
+	 * Metres climbed and descended riding from a to b, from terrain heights
+	 * sampled along the segment (or just the end nodes on a bridge or in a
+	 * tunnel).  Zero if heights are unknown.
+	 */
+	private climbs(a: number, b: number, len: number, brunnel: boolean): [up: number, down: number] {
+		const n = brunnel ? 1 : Math.max(1, Math.ceil(len / ELE_SAMPLE_M));
+		let up = 0;
+		let down = 0;
+		let prev = this.ele[a];
+		for (let i = 1; i <= n; i++) {
+			const t = i / n;
+			const h =
+				i === n
+					? this.ele[b]
+					: this.elevationAt(
+							this.lat[a] + t * (this.lat[b] - this.lat[a]),
+							this.lon[a] + t * (this.lon[b] - this.lon[a])
+						);
+			const d = h - prev;
+			if (Number.isNaN(d)) return [0, 0];
+			if (d > 0) up += d;
+			else down -= d;
+			prev = h;
+		}
+		return [up, down];
+	}
+
+	private addEdge(from: number, to: number, cost: number, unpaved: boolean, len: number, climb: number): number {
 		const e = this.edgeTo.length;
 		this.edgeTo.push(to);
 		this.edgeCost.push(cost);
 		this.edgeUnpaved.push(unpaved ? 1 : 0);
+		this.edgeLen.push(len);
+		this.edgeClimb.push(climb);
 		this.adj[from].push(e);
 		return e;
 	}
 
-	private addSegment(a: number, b: number, fwdPerM: number, bwdPerM: number, unpaved: boolean) {
+	private addSegment(a: number, b: number, fwdPerM: number, bwdPerM: number, unpaved: boolean, brunnel: boolean) {
 		if (a === b) return;
 		const len = distM(this.lat[a], this.lon[a], this.lat[b], this.lon[b]);
 		this.union(a, b);
-		const fwd = fwdPerM > 0 ? this.addEdge(a, b, len * fwdPerM, unpaved) : -1;
-		const bwd = bwdPerM > 0 ? this.addEdge(b, a, len * bwdPerM, unpaved) : -1;
+		const [up, down] = this.climbs(a, b, len, brunnel);
+		const fwd = fwdPerM > 0 ? this.addEdge(a, b, len * fwdPerM, unpaved, len, up) : -1;
+		const bwd = bwdPerM > 0 ? this.addEdge(b, a, len * bwdPerM, unpaved, len, down) : -1;
 
 		const s = this.segA.length;
 		this.segA.push(a);
@@ -358,9 +444,18 @@ export class RoutingGraph {
 		options: RouteOptions = {},
 		ensureLoaded?: (lat: number, lon: number) => Promise<void> | null
 	): Promise<Coord[] | null> {
-		// Penalties are >= 1, so the A* heuristic stays admissible.
+		// Penalties only ever add to the plain cost, so the A* heuristic stays admissible.
 		const unpavedPenalty = options.avoidUnpaved ? UNPAVED_PENALTY : 1;
-		const cost = (e: number) => (this.edgeUnpaved[e] ? this.edgeCost[e] * unpavedPenalty : this.edgeCost[e]);
+		const hills = options.hills ?? 'neutral';
+		const cost = (e: number) => {
+			let c = this.edgeUnpaved[e] ? this.edgeCost[e] * unpavedPenalty : this.edgeCost[e];
+			const climb = this.edgeClimb[e];
+			const grade = this.edgeLen[e] > 0 ? climb / this.edgeLen[e] : 0;
+			if (hills === 'seek') c *= SEEK_FLAT_FACTOR - (SEEK_FLAT_FACTOR - 1) * Math.min(1, grade / SEEK_FULL_GRADE);
+			else if (hills === 'avoid') c *= 1 + grade * AVOID_LINEAR + grade * grade * AVOID_QUADRATIC;
+			else c += climb * CLIMB_NEUTRAL_S_PER_M;
+			return c;
+		};
 
 		const s = this.snap(from);
 		const g = this.snap(to);
@@ -409,7 +504,23 @@ export class RoutingGraph {
 		if (goalExtra.size === 0) return null;
 
 		const hw = options.heuristicWeight ?? HEURISTIC_WEIGHT;
-		const h = (i: number) => (distM(this.lat[i], this.lon[i], g.lat, g.lon) * MIN_FACTOR * hw) / MAX_SPEED_MS;
+		// Lower bound on the climbing cost still to come: at least the height
+		// difference up to the goal has to be climbed.  Keeps the search from
+		// flooding when hills are expensive.
+		// (When avoiding hills, each metre climbed adds at least AVOID_LINEAR
+		// metres' worth of the cheapest riding.)
+		const climbRate =
+			hills === 'avoid'
+				? (AVOID_LINEAR * MIN_FACTOR) / MAX_SPEED_MS
+				: hills === 'neutral'
+					? CLIMB_NEUTRAL_S_PER_M
+					: 0;
+		const goalEle = this.elevationAt(g.lat, g.lon);
+		const h = (i: number) => {
+			const flat = (distM(this.lat[i], this.lon[i], g.lat, g.lon) * MIN_FACTOR) / MAX_SPEED_MS;
+			const up = goalEle - this.ele[i];
+			return hw * (flat + (up > 0 ? up * climbRate : 0));
+		};
 
 		const dist = new Map<number, number>();
 		const prev = new Map<number, number>();

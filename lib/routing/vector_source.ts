@@ -80,6 +80,8 @@ function omtToOsmTags(p: Record<string, unknown>): WayTags | null {
 	const tags: WayTags = { highway };
 	if (p.oneway === 1) tags.oneway = 'yes';
 	else if (p.oneway === -1) tags.oneway = '-1';
+	if (p.brunnel === 'bridge') tags.bridge = 'yes';
+	else if (p.brunnel === 'tunnel') tags.tunnel = 'yes';
 	for (const k of ['bicycle', 'foot', 'access', 'surface'] as const) {
 		if (typeof p[k] === 'string') tags[k] = p[k] as string;
 	}
