@@ -28,6 +28,12 @@ export type RouteOptions = {
 	avoidUnpaved?: boolean;
 	/** A* heuristic weight; see `HEURISTIC_WEIGHT`.  For tuning and tests. */
 	heuristicWeight?: number;
+	/**
+	 * The point the rider came from just before the start of this leg, when
+	 * the start is a waypoint in the middle of a route.  The leg then avoids
+	 * turning back the way the rider came, and rides on to a junction instead.
+	 */
+	approach?: { lat: number; lon: number };
 };
 
 /**
