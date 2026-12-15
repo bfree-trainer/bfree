@@ -8,11 +8,13 @@ import {
 	AVOID_QUADRATIC,
 	CLIMB_NEUTRAL_S_PER_M,
 	DEFAULT_MAX_GRADE_PCT,
+	DOUBTFUL_PENALTY,
 	MAX_SPEED_MS,
 	MIN_FACTOR,
 	type RouteOptions,
 	SEEK_FLAT_FACTOR,
 	SEEK_FULL_GRADE,
+	SurfaceClass,
 	TOO_STEEP_MAIN_ROAD_SHARE,
 	TOO_STEEP_S_PER_M,
 	UNPAVED_PENALTY,
@@ -189,8 +191,7 @@ export class RoutingGraph {
 
 	private edgeTo: number[] = [];
 	private edgeCost: number[] = [];
-	/** Per edge: 1 if the way is unpaved. */
-	private edgeUnpaved: number[] = [];
+	private edgeSurface: SurfaceClass[] = [];
 	private edgeLen: number[] = [];
 	/** Per edge: metres climbed riding it (sum of the ups along it). */
 	private edgeClimb: number[] = [];
@@ -343,7 +344,7 @@ export class RoutingGraph {
 		const e = this.edgeTo.length;
 		this.edgeTo.push(to);
 		this.edgeCost.push(cost);
-		this.edgeUnpaved.push(way.unpaved ? 1 : 0);
+		this.edgeSurface.push(way.surface);
 		this.edgeLen.push(len);
 		this.edgeClimb.push(climb);
 		this.edgeDrop.push(drop);
@@ -472,11 +473,15 @@ export class RoutingGraph {
 		ensureLoaded?: (lat: number, lon: number) => Promise<void> | null
 	): Promise<ProfilePoint[] | null> {
 		// Penalties only ever add to the plain cost, so the A* heuristic stays admissible.
-		const unpavedPenalty = options.avoidUnpaved ? UNPAVED_PENALTY : 1;
+		const surfacePenalty = {
+			[SurfaceClass.Paved]: 1,
+			[SurfaceClass.Doubtful]: options.avoidUnpaved ? DOUBTFUL_PENALTY : 1,
+			[SurfaceClass.Unpaved]: options.avoidUnpaved ? UNPAVED_PENALTY : 1,
+		};
 		const hills = options.hills ?? 'neutral';
 		const maxGrade = (options.maxGradePct ?? DEFAULT_MAX_GRADE_PCT[hills]) / 100;
 		const cost = (e: number) => {
-			let c = this.edgeUnpaved[e] ? this.edgeCost[e] * unpavedPenalty : this.edgeCost[e];
+			let c = this.edgeCost[e] * surfacePenalty[this.edgeSurface[e]];
 			const climb = this.edgeClimb[e];
 			const len = this.edgeLen[e];
 			const grade = len > 0 ? climb / len : 0;
