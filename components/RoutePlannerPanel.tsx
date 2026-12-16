@@ -28,6 +28,7 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import type L from 'leaflet';
+import { findClimbs } from 'lib/climbs';
 import { useGlobalState } from 'lib/global';
 import { type CourseData, courseDistanceM, getMapBounds, gpxDocument2obj } from 'lib/gpx_parser';
 import haversine from 'lib/haversine';
@@ -40,6 +41,7 @@ import { smartDistanceUnitFormat } from 'lib/units';
 import { parseXmlFile } from 'lib/xml_parser';
 import dynamic from 'next/dynamic';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ClimbList from './ClimbList';
 import CourseList from './CourseList';
 import ImportCourse from './ImportCourse';
 import type { MapCourseArg as CourseArg } from './map/Course';
@@ -411,6 +413,10 @@ export default function RoutePlannerPanel({
 
 	const distanceM = useMemo(() => (course ? courseDistanceM(course) : 0), [course]);
 	const climbM = useMemo(() => (course ? elevationGainM(course) : 0), [course]);
+	const climbs = useMemo(
+		() => (course ? findClimbs(course.tracks.flatMap((t) => t.segments.flatMap((s) => s.trackpoints))) : []),
+		[course]
+	);
 	const hasTrack = (course?.tracks[0]?.segments[0]?.trackpoints?.length ?? 0) > 1;
 
 	useEffect(() => {
@@ -784,12 +790,16 @@ export default function RoutePlannerPanel({
 					<Box sx={{ p: 2 }}>
 						<SectionLabel>Elevation</SectionLabel>
 						{hasTrack ? (
-							<DynamicEle
-								course={course}
-								showMarker={handleShowMarker}
-								moveMarker={setMarkerCoord}
-								height={170}
-							/>
+							<>
+								<DynamicEle
+									course={course}
+									climbs={climbs}
+									showMarker={handleShowMarker}
+									moveMarker={setMarkerCoord}
+									height={170}
+								/>
+								<ClimbList climbs={climbs} />
+							</>
 						) : (
 							<Typography variant="body2" color="text.secondary">
 								Plan a route or open a saved course to see its elevation profile.
