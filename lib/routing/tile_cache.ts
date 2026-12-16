@@ -27,8 +27,22 @@ function openDb(): Promise<IDBDatabase | null> {
 				if (db.objectStoreNames.contains(STORE)) db.deleteObjectStore(STORE);
 				db.createObjectStore(STORE);
 			};
-			req.onsuccess = () => resolve(req.result);
+			req.onsuccess = () => {
+				const db = req.result;
+				// A page running a newer version wants to upgrade the database:
+				// let go of it, or that page would wait until this one is closed.
+				// This page then carries on without the cache.
+				db.onversionchange = () => {
+					db.close();
+					dbPromise = null;
+				};
+				dbPromise = Promise.resolve(db);
+				resolve(db);
+			};
 			req.onerror = () => resolve(null);
+			// Another page holds on to an older version.  Don't wait for it:
+			// do without the cache until it's closed and `onsuccess` follows.
+			req.onblocked = () => resolve(null);
 		});
 	}
 	return dbPromise;

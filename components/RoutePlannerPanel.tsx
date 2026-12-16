@@ -25,6 +25,7 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import type L from 'leaflet';
+import { onAppUpdated } from 'lib/app_update';
 import { findClimbs } from 'lib/climbs';
 import { useGlobalState } from 'lib/global';
 import { type CourseData, courseDistanceM, getMapBounds, gpxDocument2obj } from 'lib/gpx_parser';
@@ -312,6 +313,9 @@ export default function RoutePlannerPanel({
 
 	const handleShowMarker = useCallback((en: boolean) => setShowMarker(en), []);
 	const handleCloseSnack = useCallback(() => setSnack(null), []);
+	/** Bfree was updated while this page was open, so it has to be reloaded to plan on. */
+	const [appUpdated, setAppUpdated] = useState(false);
+	useEffect(() => onAppUpdated(() => setAppUpdated(true)), []);
 
 	// Ride tracks for the heatmap overlay, read from storage the first time
 	// the overlay is switched on.
@@ -800,6 +804,21 @@ export default function RoutePlannerPanel({
 					</Box>
 				</Box>
 			</Box>
+			<Snackbar open={appUpdated} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
+				<Alert
+					severity="info"
+					variant="filled"
+					action={
+						<Button color="inherit" onClick={() => window.location.reload()} sx={{ minHeight: 48 }}>
+							Reload
+						</Button>
+					}
+					sx={{ width: '100%', alignItems: 'center' }}
+				>
+					Bfree has been updated. Reload to plan routes.
+					{hasUnsavedChanges && ' Save your route first if you want to keep it.'}
+				</Alert>
+			</Snackbar>
 			<Snackbar
 				open={snack !== null}
 				autoHideDuration={6000}
