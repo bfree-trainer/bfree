@@ -22,6 +22,7 @@ import {
 	type WayTags,
 	wayProfile,
 } from './profile';
+import { roadHeights } from './road_heights';
 
 /** A way as delivered by the OSM loader: node ids plus the tags we care about. */
 export type OsmWay = { id: number; nodes: number[]; tags: WayTags };
@@ -83,11 +84,17 @@ function angleDiff(a: number, b: number): number {
 const ELE_SAMPLE_M = 25;
 
 /**
- * Extra profile points are added along a road where the terrain departs from
- * a straight slope between its ends by more than this, so the gradient a
- * trainer simulates follows the road without bloating flat stretches.
+ * Extra profile points are added along a road where its height departs from
+ * a straight slope between its ends by more than this, so gradients
+ * follow the road without bloating flat stretches.
  */
 const PROFILE_TOLERANCE_M = 1;
+
+/** The slope across a road is measured between points this far either side of it. */
+const CROSS_SLOPE_M = 20;
+
+/** A point on a route, and whether the road up to it is on a bridge or in a tunnel. */
+type RoadPoint = Coord & { brunnel: boolean };
 
 /** A route point with its height in metres, if known. */
 export type ProfilePoint = Coord & { ele?: number };
@@ -620,80 +627,146 @@ export class RoutingGraph {
 			}
 		}
 
-		const sp = this.pointOnSeg(s);
-		const gp = this.pointOnSeg(g);
-		if (direct) return dedupe([sp, ...this.densify(sp, gp, this.segBrunnel[s.seg] === 1), gp]);
-		if (bestEnd < 0) return null;
-
-		const nodes: number[] = [];
-		for (let n = bestEnd; n >= 0; n = prev.get(n)) nodes.push(n);
-		nodes.reverse();
-
-		const path: ProfilePoint[] = [sp];
-		const append = (p: ProfilePoint, brunnel: boolean) => {
-			path.push(...this.densify(path[path.length - 1], p, brunnel), p);
-		};
-		append(this.nodePoint(nodes[0]), this.segBrunnel[s.seg] === 1);
-		for (let i = 1; i < nodes.length; i++) {
-			append(this.nodePoint(nodes[i]), this.edgeBrunnel[prevEdge.get(nodes[i])] === 1);
+		const sp = { lat: s.lat, lon: s.lon };
+		const gp = { lat: g.lat, lon: g.lon };
+		const path: RoadPoint[] = [{ ...sp, brunnel: false }];
+		if (direct) {
+			path.push({ ...gp, brunnel: this.segBrunnel[s.seg] === 1 });
+		} else {
+			if (bestEnd < 0) return null;
+			const nodes: number[] = [];
+			for (let n = bestEnd; n >= 0; n = prev.get(n)) nodes.push(n);
+			nodes.reverse();
+			nodes.forEach((n, i) => {
+				const brunnel = i === 0 ? this.segBrunnel[s.seg] : this.edgeBrunnel[prevEdge.get(n)];
+				path.push({ lat: this.lat[n], lon: this.lon[n], brunnel: brunnel === 1 });
+			});
+			path.push({ ...gp, brunnel: this.segBrunnel[g.seg] === 1 });
 		}
-		append(gp, this.segBrunnel[g.seg] === 1);
-		return dedupe(path);
-	}
-
-	private nodePoint(n: number): ProfilePoint {
-		const ele = this.ele[n];
-		return Number.isNaN(ele) ? { lat: this.lat[n], lon: this.lon[n] } : { lat: this.lat[n], lon: this.lon[n], ele };
-	}
-
-	/** A snapped point, with its height interpolated along its segment. */
-	private pointOnSeg(p: Snap): ProfilePoint {
-		const ele = this.ele[this.segA[p.seg]] * (1 - p.t) + this.ele[this.segB[p.seg]] * p.t;
-		return Number.isNaN(ele) ? { lat: p.lat, lon: p.lon } : { lat: p.lat, lon: p.lon, ele };
+		return this.withHeights(dedupe(path), this.snapHeight(s), this.snapHeight(g));
 	}
 
 	/**
-	 * Points to add between a and b so the height profile follows the terrain
-	 * within PROFILE_TOLERANCE_M: the terrain is sampled every ELE_SAMPLE_M and
-	 * simplified (Douglas–Peucker on height).  None on bridges and in tunnels,
-	 * whose ends are joined by a straight slope.
+	 * Height of a snapped point.  Depends only on the point, so that legs
+	 * meeting at a waypoint agree on it.
 	 */
-	private densify(a: ProfilePoint, b: ProfilePoint, brunnel: boolean): ProfilePoint[] {
-		if (brunnel || a.ele === undefined || b.ele === undefined) return [];
-		const n = Math.floor(distM(a.lat, a.lon, b.lat, b.lon) / ELE_SAMPLE_M);
-		if (n < 2) return [];
-		const h: number[] = [a.ele];
-		for (let i = 1; i < n; i++) {
-			const t = i / n;
-			const v = this.elevationAt(a.lat + t * (b.lat - a.lat), a.lon + t * (b.lon - a.lon));
-			if (Number.isNaN(v)) return [];
-			h.push(v);
-		}
-		h.push(b.ele);
-
-		const keep: number[] = [];
-		const simplify = (i: number, j: number) => {
-			let worst = -1;
-			let worstD = PROFILE_TOLERANCE_M;
-			for (let k = i + 1; k < j; k++) {
-				const line = h[i] + ((h[j] - h[i]) * (k - i)) / (j - i);
-				const d = Math.abs(h[k] - line);
-				if (d > worstD) {
-					worstD = d;
-					worst = k;
-				}
-			}
-			if (worst < 0) return;
-			simplify(i, worst);
-			keep.push(worst);
-			simplify(worst, j);
-		};
-		simplify(0, n);
-		return keep.map((k) => {
-			const t = k / n;
-			return { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon), ele: h[k] };
-		});
+	private snapHeight(p: Snap): number {
+		if (this.segBrunnel[p.seg] !== 1) return this.elevationAt(p.lat, p.lon);
+		return this.ele[this.segA[p.seg]] * (1 - p.t) + this.ele[this.segB[p.seg]] * p.t;
 	}
+
+	/** Steepness of the terrain at b across the direction a→c, rise/run; 0 if unknown. */
+	private crossSlope(a: Coord, b: Coord, c: Coord): number {
+		const cosLat = Math.cos(b.lat * DEG);
+		const dx = (c.lon - a.lon) * cosLat;
+		const dy = c.lat - a.lat;
+		const len = Math.hypot(dx, dy);
+		if (len === 0) return 0;
+		const reach = CROSS_SLOPE_M / (EARTH_R * DEG);
+		const lat = (dx / len) * reach;
+		const lon = ((-dy / len) * reach) / cosLat;
+		const rise = this.elevationAt(b.lat + lat, b.lon + lon) - this.elevationAt(b.lat - lat, b.lon - lon);
+		return Number.isNaN(rise) ? 0 : Math.abs(rise) / (2 * CROSS_SLOPE_M);
+	}
+
+	/**
+	 * Add road heights to a route.  Points are added along the road where its
+	 * profile departs from a straight slope between two points by more than
+	 * PROFILE_TOLERANCE_M.  Stretches without terrain data get no heights.
+	 */
+	private withHeights(path: RoadPoint[], startEle: number, endEle: number): ProfilePoint[] {
+		const dist = [0];
+		for (let i = 1; i < path.length; i++) {
+			dist.push(dist[i - 1] + distM(path[i - 1].lat, path[i - 1].lon, path[i].lat, path[i].lon));
+		}
+		const total = dist[dist.length - 1];
+		const n = Math.max(1, Math.ceil(total / ELE_SAMPLE_M));
+		const step = total / n;
+
+		const samples: RoadPoint[] = [];
+		for (let i = 0, j = 1; i <= n && path.length > 1; i++) {
+			while (j < path.length - 1 && dist[j] < i * step) j++;
+			samples.push({
+				...between(path[j - 1], path[j], (i * step - dist[j - 1]) / (dist[j] - dist[j - 1] || 1)),
+				brunnel: path[j].brunnel,
+			});
+		}
+		const terrain = samples.map((p, i) => (i === 0 ? startEle : i === n ? endEle : this.elevationAt(p.lat, p.lon)));
+		const heights = terrain.slice();
+		for (let from = 0; from < terrain.length; from++) {
+			if (Number.isNaN(terrain[from])) continue;
+			let to = from;
+			while (to < terrain.length && !Number.isNaN(terrain[to])) to++;
+			const run = samples.slice(from, to);
+			const cross = run.map((p, i) =>
+				this.crossSlope(run[Math.max(0, i - 1)], p, run[Math.min(run.length - 1, i + 1)])
+			);
+			const smooth = roadHeights(
+				terrain.slice(from, to),
+				cross,
+				run.map((p) => p.brunnel),
+				step
+			);
+			for (let i = from; i < to; i++) heights[i] = smooth[i - from];
+			from = to;
+		}
+
+		const heightAt = (d: number) => {
+			const i = Math.min(n - 1, Math.floor(d / step));
+			const t = d / step - i;
+			if (t <= 0) return heights[i];
+			if (t >= 1) return heights[i + 1];
+			return heights[i] * (1 - t) + heights[i + 1] * t;
+		};
+		const point = ({ lat, lon }: Coord, d: number): ProfilePoint => {
+			const ele = heightAt(d);
+			return Number.isNaN(ele) ? { lat, lon } : { lat, lon, ele };
+		};
+		if (path.length < 2)
+			return path.map(({ lat, lon }) => (Number.isNaN(startEle) ? { lat, lon } : { lat, lon, ele: startEle }));
+		const out = [point(path[0], 0)];
+		for (let i = 1; i < path.length; i++) {
+			const len = dist[i] - dist[i - 1];
+			const parts = Math.max(1, Math.floor(len / ELE_SAMPLE_M));
+			const h = Array.from({ length: parts + 1 }, (_, k) => heightAt(dist[i - 1] + (len * k) / parts));
+			for (const k of profileBends(h)) {
+				out.push(point(between(path[i - 1], path[i], k / parts), dist[i - 1] + (len * k) / parts));
+			}
+			out.push(point(path[i], dist[i]));
+		}
+		return out;
+	}
+}
+
+/** The point a fraction t of the way from a to b. */
+function between(a: Coord, b: Coord, t: number): Coord {
+	return { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon) };
+}
+
+/**
+ * Indexes of the inner heights needed to follow an evenly spaced profile
+ * within PROFILE_TOLERANCE_M (Douglas–Peucker on height).
+ */
+function profileBends(h: number[]): number[] {
+	const keep: number[] = [];
+	const simplify = (i: number, j: number) => {
+		let worst = -1;
+		let worstD = PROFILE_TOLERANCE_M;
+		for (let k = i + 1; k < j; k++) {
+			const line = h[i] + ((h[j] - h[i]) * (k - i)) / (j - i);
+			const d = Math.abs(h[k] - line);
+			if (d > worstD) {
+				worstD = d;
+				worst = k;
+			}
+		}
+		if (worst < 0) return;
+		simplify(i, worst);
+		keep.push(worst);
+		simplify(worst, j);
+	};
+	simplify(0, h.length - 1);
+	return keep;
 }
 
 /** Drop consecutive duplicate points (a snap that lands exactly on a node). */
