@@ -11,6 +11,8 @@
  * edge is `length / speed * factor`, i.e. "perceived seconds".
  */
 
+import type { RoadSurface } from '../gpx_parser';
+
 export type WayTags = Record<string, string>;
 
 export enum SurfaceClass {
@@ -28,6 +30,8 @@ export type WayProfile = {
 	backward: number;
 	/** What riding on it is like, for avoiding gravel on request. */
 	surface: SurfaceClass;
+	/** The surface as mapped, without guessing; undefined if it isn't. */
+	mappedSurface: RoadSurface | undefined;
 	/** On a bridge or in a tunnel, where the terrain height isn't the road's. */
 	brunnel: boolean;
 	/** A main road (tertiary or bigger), built to a moderate grade. */
@@ -312,6 +316,17 @@ function surfaceClass(tags: WayTags): SurfaceClass {
 	return SurfaceClass.Paved;
 }
 
+/**
+ * The surface the map data states.  Unlike `surfaceClass` this doesn't guess
+ * from the kind of road, as it's shown to the user as a fact.
+ */
+function mappedSurface(tags: WayTags): RoadSurface | undefined {
+	if (tags.surface) return PAVED_SURFACES.has(tags.surface) ? 'paved' : 'unpaved';
+	if (tags.tracktype) return tags.tracktype === 'grade1' ? 'paved' : 'unpaved';
+	// Mountain bike trails are only graded when they're not paved.
+	return mtbScale(tags) >= 1 ? 'unpaved' : undefined;
+}
+
 const YES = new Set(['yes', 'designated', 'permissive', 'destination']);
 const NO = new Set(['no', 'private', 'agricultural', 'forestry', 'delivery', 'use_sidepath']);
 
@@ -399,5 +414,12 @@ export function wayProfile(tags: WayTags): WayProfile | null {
 	if (tags['oneway:bicycle'] === 'yes') backward = push;
 
 	const brunnel = (!!tags.bridge && tags.bridge !== 'no') || (!!tags.tunnel && tags.tunnel !== 'no');
-	return { forward, backward, surface: surfaceClass(tags), brunnel, mainRoad: MAIN_ROADS.has(highway) };
+	return {
+		forward,
+		backward,
+		surface: surfaceClass(tags),
+		mappedSurface: mappedSurface(tags),
+		brunnel,
+		mainRoad: MAIN_ROADS.has(highway),
+	};
 }

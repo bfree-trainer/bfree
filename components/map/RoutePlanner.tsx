@@ -5,7 +5,7 @@
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import L from 'leaflet';
-import type { Coord, CourseData } from 'lib/gpx_parser';
+import type { Coord, CourseData, RoadSurface } from 'lib/gpx_parser';
 import { rideRepository } from 'lib/orm';
 import { extractAllGpsPoints, getPopularityWaypoints } from 'lib/popularity_routing';
 import { getElevations, getRoute, type HillPreference } from 'lib/routing';
@@ -20,9 +20,9 @@ import 'leaflet/dist/leaflet.css';
 // State management
 // ---------------------------------------------------------------------------
 
-/** Coordinate with optional elevation — flows through the reducer so
- *  existing ele data (e.g. from a GPX import) is preserved. */
-type EleCoord = Coord & { ele?: number };
+/** Coordinate with optional elevation and road surface — flows through the
+ *  reducer so existing data (e.g. ele from a GPX import) is preserved. */
+type EleCoord = Coord & { ele?: number; surface?: RoadSurface };
 
 type RoutePlannerState = {
 	/** User-placed or loaded anchor waypoints. */
@@ -217,7 +217,9 @@ function courseToInitialState(course: CourseData | null | undefined): RoutePlann
 		[{ ...waypoints[0], ele: trackpoints[uniqueIndices[0]].ele }],
 		...uniqueIndices.slice(1).map((endIdx, j) => {
 			const startIdx = uniqueIndices[j] + 1;
-			return trackpoints.slice(startIdx, endIdx + 1).map((tp) => ({ lat: tp.lat, lon: tp.lon, ele: tp.ele }));
+			return trackpoints
+				.slice(startIdx, endIdx + 1)
+				.map(({ lat, lon, ele, surface }) => ({ lat, lon, ele, surface }));
 		}),
 	];
 
@@ -663,10 +665,11 @@ export default function RoutePlanner({
 					{
 						segments: [
 							{
-								trackpoints: path.map(({ lat, lon, ele }) => ({
+								trackpoints: path.map(({ lat, lon, ele, surface }) => ({
 									lat,
 									lon,
 									ele: ele ?? 0,
+									...(surface && { surface }),
 								})),
 							},
 						],

@@ -3,12 +3,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type L from 'leaflet';
-import type { Coord } from 'lib/gpx_parser';
+import type { Coord, RoadSurface } from 'lib/gpx_parser';
 import { routeColors } from 'lib/tokens';
 import { useEffect, useRef, useState } from 'react';
 import { CircleMarker, Polyline, useMap } from 'react-leaflet';
 
-type EleCoord = Coord & { ele?: number };
+type EleCoord = Coord & { ele?: number; surface?: RoadSurface };
 
 /** Width of the invisible line that catches the pointer, px: wide enough for a finger. */
 const HIT_WIDTH = 24;
@@ -43,6 +43,7 @@ function splitPath(map: L.Map, path: EleCoord[], at: L.LatLng) {
 		lat: from.lat + t * (to.lat - from.lat),
 		lon: from.lon + t * (to.lon - from.lon),
 		...(from.ele != null && to.ele != null && { ele: from.ele + t * (to.ele - from.ele) }),
+		...(to.surface && { surface: to.surface }),
 	};
 	// As everywhere in the planner, a segment omits the point it starts from.
 	return { point, before: [...path.slice(1, i + 1), point], after: path.slice(i + 1) };

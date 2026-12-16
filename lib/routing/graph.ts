@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { Coord } from '../gpx_parser';
+import type { Coord, RoadSurface } from '../gpx_parser';
 import {
 	AVOID_LINEAR,
 	AVOID_QUADRATIC,
@@ -93,11 +93,11 @@ const PROFILE_TOLERANCE_M = 1;
 /** The slope across a road is measured between points this far either side of it. */
 const CROSS_SLOPE_M = 20;
 
-/** A point on a route, and whether the road up to it is on a bridge or in a tunnel. */
-type RoadPoint = Coord & { brunnel: boolean };
+/** A point on a route, and what the road up to it is like. */
+type RoadPoint = Coord & { brunnel: boolean; surface?: RoadSurface };
 
-/** A route point with its height in metres, if known. */
-export type ProfilePoint = Coord & { ele?: number };
+/** A route point with its height in metres and the surface of the road up to it, if known. */
+export type ProfilePoint = Coord & { ele?: number; surface?: RoadSurface };
 
 /** Terrain height in metres at a point, or NaN if unknown. */
 export type ElevationAt = (lat: number, lon: number) => number;
@@ -199,6 +199,8 @@ export class RoutingGraph {
 	private edgeTo: number[] = [];
 	private edgeCost: number[] = [];
 	private edgeSurface: SurfaceClass[] = [];
+	/** Per edge: the surface the map data states, if any. */
+	private edgeMappedSurface: (RoadSurface | undefined)[] = [];
 	private edgeLen: number[] = [];
 	/** Per edge: metres climbed riding it (sum of the ups along it). */
 	private edgeClimb: number[] = [];
@@ -215,6 +217,7 @@ export class RoutingGraph {
 	private segFwd: number[] = [];
 	private segBwd: number[] = [];
 	private segBrunnel: number[] = [];
+	private segSurface: (RoadSurface | undefined)[] = [];
 	private snapGrid = new Map<string, number[]>();
 
 	private seenWays = new Set<number>();
@@ -352,6 +355,7 @@ export class RoutingGraph {
 		this.edgeTo.push(to);
 		this.edgeCost.push(cost);
 		this.edgeSurface.push(way.surface);
+		this.edgeMappedSurface.push(way.mappedSurface);
 		this.edgeLen.push(len);
 		this.edgeClimb.push(climb);
 		this.edgeDrop.push(drop);
@@ -376,6 +380,7 @@ export class RoutingGraph {
 		this.segFwd.push(fwd);
 		this.segBwd.push(bwd);
 		this.segBrunnel.push(brunnel ? 1 : 0);
+		this.segSurface.push(way.mappedSurface);
 
 		// Register the segment in every grid cell its bounding box touches.
 		const x0 = Math.floor(Math.min(this.lon[a], this.lon[b]) / SNAP_CELL);
@@ -631,17 +636,19 @@ export class RoutingGraph {
 		const gp = { lat: g.lat, lon: g.lon };
 		const path: RoadPoint[] = [{ ...sp, brunnel: false }];
 		if (direct) {
-			path.push({ ...gp, brunnel: this.segBrunnel[s.seg] === 1 });
+			path.push({ ...gp, brunnel: this.segBrunnel[s.seg] === 1, surface: this.segSurface[s.seg] });
 		} else {
 			if (bestEnd < 0) return null;
 			const nodes: number[] = [];
 			for (let n = bestEnd; n >= 0; n = prev.get(n)) nodes.push(n);
 			nodes.reverse();
 			nodes.forEach((n, i) => {
-				const brunnel = i === 0 ? this.segBrunnel[s.seg] : this.edgeBrunnel[prevEdge.get(n)];
-				path.push({ lat: this.lat[n], lon: this.lon[n], brunnel: brunnel === 1 });
+				const e = prevEdge.get(n);
+				const brunnel = i === 0 ? this.segBrunnel[s.seg] : this.edgeBrunnel[e];
+				const surface = i === 0 ? this.segSurface[s.seg] : this.edgeMappedSurface[e];
+				path.push({ lat: this.lat[n], lon: this.lon[n], brunnel: brunnel === 1, surface });
 			});
-			path.push({ ...gp, brunnel: this.segBrunnel[g.seg] === 1 });
+			path.push({ ...gp, brunnel: this.segBrunnel[g.seg] === 1, surface: this.segSurface[g.seg] });
 		}
 		return this.withHeights(dedupe(path), this.snapHeight(s), this.snapHeight(g));
 	}
@@ -718,9 +725,9 @@ export class RoutingGraph {
 			if (t >= 1) return heights[i + 1];
 			return heights[i] * (1 - t) + heights[i + 1] * t;
 		};
-		const point = ({ lat, lon }: Coord, d: number): ProfilePoint => {
+		const point = ({ lat, lon }: Coord, d: number, surface?: RoadSurface): ProfilePoint => {
 			const ele = heightAt(d);
-			return Number.isNaN(ele) ? { lat, lon } : { lat, lon, ele };
+			return { lat, lon, ...(!Number.isNaN(ele) && { ele }), ...(surface && { surface }) };
 		};
 		if (path.length < 2)
 			return path.map(({ lat, lon }) => (Number.isNaN(startEle) ? { lat, lon } : { lat, lon, ele: startEle }));
@@ -730,9 +737,11 @@ export class RoutingGraph {
 			const parts = Math.max(1, Math.floor(len / ELE_SAMPLE_M));
 			const h = Array.from({ length: parts + 1 }, (_, k) => heightAt(dist[i - 1] + (len * k) / parts));
 			for (const k of profileBends(h)) {
-				out.push(point(between(path[i - 1], path[i], k / parts), dist[i - 1] + (len * k) / parts));
+				out.push(
+					point(between(path[i - 1], path[i], k / parts), dist[i - 1] + (len * k) / parts, path[i].surface)
+				);
 			}
-			out.push(point(path[i], dist[i]));
+			out.push(point(path[i], dist[i], path[i].surface));
 		}
 		return out;
 	}
