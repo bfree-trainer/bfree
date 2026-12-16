@@ -12,9 +12,10 @@
  * in IndexedDB) so later requests in the same area are instant.
  */
 
-import type { Coord } from '../gpx_parser';
+import type { Coord, RoadSurface } from '../gpx_parser';
 import { ElevationTiles } from './dem';
-import { distM, type OsmChunk, type ProfilePoint, RoutingGraph } from './graph';
+import { distM, MATCH_RADIUS_M, type OsmChunk, type ProfilePoint, RoutingGraph } from './graph';
+import { matchSurfaces } from './match_surfaces';
 import { overpassSource } from './overpass_source';
 import type { RouteOptions } from './profile';
 import type { RoadSource, SourceConfig } from './source';
@@ -31,10 +32,19 @@ export type RouteRequest = {
 };
 /** Terrain heights at given points, for routes the router didn't make itself. */
 export type ElevationRequest = { id: number; kind: 'elevations'; points: Coord[]; elevationUrl: string };
-export type WorkerRequest = RouteRequest | ElevationRequest;
+/** Road surfaces along a track that the router didn't make itself. */
+export type SurfaceRequest = {
+	id: number;
+	kind: 'surfaces';
+	track: Coord[];
+	source: SourceConfig;
+	elevationUrl: string;
+};
+export type WorkerRequest = RouteRequest | ElevationRequest | SurfaceRequest;
 export type WorkerResponse =
 	| { id: number; ok: true; route: ProfilePoint[] }
 	| { id: number; ok: true; elevations: (number | null)[] }
+	| { id: number; ok: true; surfaces: RoadSurface[] }
 	| { id: number; ok: false; error: string };
 
 /** Legs longer than this need intermediate waypoints. */
@@ -82,6 +92,18 @@ async function elevations(req: ElevationRequest): Promise<(number | null)[]> {
 		const h = tiles.at(lat, lon);
 		return Number.isNaN(h) ? null : h;
 	});
+}
+
+async function surfaces(req: SurfaceRequest): Promise<RoadSurface[]> {
+	selectSource(req.source, req.elevationUrl);
+	const keys = new Set<string>();
+	for (let i = 0; i < req.track.length; i++) {
+		const from = req.track[Math.max(0, i - 1)];
+		for (const key of source.corridorTiles(from, req.track[i], MATCH_RADIUS_M)) keys.add(key);
+	}
+	if (keys.size > MAX_NEW_TILES_PER_LEG) throw new Error('The track is too long to look up its surfaces.');
+	await ensureTiles([...keys]);
+	return matchSurfaces(req.track, (p, east, north) => graph.surfaceFit(p, east, north));
 }
 
 /** (Re)initialise when the configured data sources change. */
@@ -211,10 +233,9 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
 	queue = queue.then(async () => {
 		let msg: WorkerResponse;
 		try {
-			msg =
-				req.kind === 'elevations'
-					? { id: req.id, ok: true, elevations: await elevations(req) }
-					: { id: req.id, ok: true, route: await handle(req) };
+			if (req.kind === 'elevations') msg = { id: req.id, ok: true, elevations: await elevations(req) };
+			else if (req.kind === 'surfaces') msg = { id: req.id, ok: true, surfaces: await surfaces(req) };
+			else msg = { id: req.id, ok: true, route: await handle(req) };
 		} catch (err) {
 			msg = { id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) };
 		}

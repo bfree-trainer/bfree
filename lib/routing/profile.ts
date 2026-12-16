@@ -30,8 +30,8 @@ export type WayProfile = {
 	backward: number;
 	/** What riding on it is like, for avoiding gravel on request. */
 	surface: SurfaceClass;
-	/** The surface as mapped, without guessing; undefined if it isn't. */
-	mappedSurface: RoadSurface | undefined;
+	/** The surface as mapped, without guessing. */
+	mappedSurface: RoadSurface;
 	/** On a bridge or in a tunnel, where the terrain height isn't the road's. */
 	brunnel: boolean;
 	/** A main road (tertiary or bigger), built to a moderate grade. */
@@ -320,11 +320,11 @@ function surfaceClass(tags: WayTags): SurfaceClass {
  * The surface the map data states.  Unlike `surfaceClass` this doesn't guess
  * from the kind of road, as it's shown to the user as a fact.
  */
-function mappedSurface(tags: WayTags): RoadSurface | undefined {
+function mappedSurface(tags: WayTags): RoadSurface {
 	if (tags.surface) return PAVED_SURFACES.has(tags.surface) ? 'paved' : 'unpaved';
 	if (tags.tracktype) return tags.tracktype === 'grade1' ? 'paved' : 'unpaved';
 	// Mountain bike trails are only graded when they're not paved.
-	return mtbScale(tags) >= 1 ? 'unpaved' : undefined;
+	return mtbScale(tags) >= 1 ? 'unpaved' : 'unknown';
 }
 
 const YES = new Set(['yes', 'designated', 'permissive', 'destination']);

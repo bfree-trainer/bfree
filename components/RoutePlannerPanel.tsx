@@ -33,9 +33,9 @@ import type { PersistedCourse } from 'lib/orm';
 import { courseRepository, rideRepository } from 'lib/orm';
 import { rideTracks } from 'lib/ride_tracks';
 import { ANY_GRADE_PCT, DEFAULT_MAX_GRADE_PCT, type HillPreference, MAX_GRADE_CHOICES_PCT } from 'lib/routing';
-import { surfaceLengths } from 'lib/surfaces';
 import { routeColors } from 'lib/tokens';
 import { smartDistanceUnitFormat } from 'lib/units';
+import useSurfaceLengths from 'lib/use_surface_lengths';
 import { parseXmlFile } from 'lib/xml_parser';
 import dynamic from 'next/dynamic';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -418,7 +418,7 @@ export default function RoutePlannerPanel({
 		() => (course ? findClimbs(course.tracks.flatMap((t) => t.segments.flatMap((s) => s.trackpoints))) : []),
 		[course]
 	);
-	const surfaces = useMemo(() => (course ? surfaceLengths(course) : null), [course]);
+	const surfaces = useSurfaceLengths(course);
 	const hasTrack = (course?.tracks[0]?.segments[0]?.trackpoints?.length ?? 0) > 1;
 
 	useEffect(() => {
@@ -743,12 +743,20 @@ export default function RoutePlannerPanel({
 						)}
 					</Box>
 
-					{hasTrack && surfaces && (
+					{hasTrack && (
 						<>
 							<Divider />
 							<Box sx={{ p: 2 }}>
 								<SectionLabel>Surface type</SectionLabel>
-								<SurfaceBar lengths={surfaces} />
+								{surfaces.lengths ? (
+									<SurfaceBar lengths={surfaces.lengths} />
+								) : (
+									<Typography variant="body2" color="text.secondary" role="status">
+										{surfaces.failed
+											? 'Couldn’t load the map data to look up the surfaces.'
+											: 'Looking up road surfaces…'}
+									</Typography>
+								)}
 							</Box>
 						</>
 					)}

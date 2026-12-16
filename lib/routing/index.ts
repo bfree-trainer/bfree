@@ -2,10 +2,12 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { Coord } from '../gpx_parser';
+import type { Coord, RoadSurface } from '../gpx_parser';
+import haversine from '../haversine';
 import type { ProfilePoint } from './graph';
 import { getOsrmRoute } from './osrm';
 import type { HillPreference, RouteOptions } from './profile';
+import type { SourceConfig } from './source';
 import type { WorkerRequest, WorkerResponse } from './worker';
 
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
@@ -47,13 +49,16 @@ function ask(req: DistributiveOmit<WorkerRequest, 'id'>): Promise<WorkerResponse
 
 const elevationUrl = () => process.env.NEXT_PUBLIC_ELEVATION_TILES_URL ?? '';
 
+const roadSource = (): SourceConfig =>
+	process.env.NEXT_PUBLIC_OVERPASS_URL
+		? { type: 'overpass', url: process.env.NEXT_PUBLIC_OVERPASS_URL }
+		: { type: 'vector', url: process.env.NEXT_PUBLIC_ROUTING_TILES_URL };
+
 async function routeLocally(waypoints: Coord[], options: RouteOptions): Promise<ProfilePoint[]> {
 	const res = await ask({
 		kind: 'route',
 		waypoints: waypoints.map(({ lat, lon }) => ({ lat, lon })),
-		source: process.env.NEXT_PUBLIC_OVERPASS_URL
-			? { type: 'overpass', url: process.env.NEXT_PUBLIC_OVERPASS_URL }
-			: { type: 'vector', url: process.env.NEXT_PUBLIC_ROUTING_TILES_URL },
+		source: roadSource(),
 		elevationUrl: elevationUrl(),
 		options,
 	});
@@ -101,4 +106,35 @@ export async function getElevations(points: Coord[]): Promise<(number | null)[]>
 		elevationUrl: elevationUrl(),
 	});
 	return 'elevations' in res ? res.elevations : points.map(() => null);
+}
+
+/** Tracks are matched to roads in pieces of this many metres, so that routing requests can go in between. */
+const SURFACE_CHUNK_M = 20_000;
+
+/**
+ * Road surfaces along a track the router didn't produce, such as an imported
+ * GPX file, by matching it to the same road data the router uses.
+ *
+ * @returns For each point, the surface of the road leading up to it.
+ * @throws Error if map data can't be loaded, or when aborted.
+ */
+export async function getSurfaces(track: Coord[], signal?: AbortSignal): Promise<RoadSurface[]> {
+	const out: RoadSurface[] = track.length > 0 ? ['unknown'] : [];
+	for (let from = 0; from + 1 < track.length; ) {
+		signal?.throwIfAborted();
+		let to = from + 1;
+		for (let d = 0; to + 1 < track.length; to++) {
+			d += haversine([track[to - 1].lat, track[to - 1].lon], [track[to].lat, track[to].lon]);
+			if (d > SURFACE_CHUNK_M) break;
+		}
+		const res = await ask({
+			kind: 'surfaces',
+			track: track.slice(from, to + 1).map(({ lat, lon }) => ({ lat, lon })),
+			source: roadSource(),
+			elevationUrl: elevationUrl(),
+		});
+		if ('surfaces' in res) out.push(...res.surfaces.slice(1));
+		from = to;
+	}
+	return out;
 }
