@@ -64,7 +64,15 @@ export type RouteOptions = {
 	 * turning back the way the rider came, and rides on to a junction instead.
 	 */
 	approach?: { lat: number; lon: number };
+	/**
+	 * Points of a route ridden before.  Its roads are used again only when
+	 * the way round is much longer.  For round trips.
+	 */
+	avoidRoads?: { lat: number; lon: number }[];
 };
+
+/** Cost multiplier for roads that were ridden before. */
+export const RIDDEN_PENALTY = 4;
 
 /**
  * Cost multiplier for unpaved ways when they should be avoided.  A penalty

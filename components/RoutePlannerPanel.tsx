@@ -27,12 +27,13 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import type L from 'leaflet';
 import { onAppUpdated } from 'lib/app_update';
 import { findClimbs } from 'lib/climbs';
+import { elevationGainM } from 'lib/elevation_gain';
 import { useGlobalState } from 'lib/global';
 import { type CourseData, courseDistanceM, getMapBounds, gpxDocument2obj } from 'lib/gpx_parser';
-import haversine from 'lib/haversine';
 import type { PersistedCourse } from 'lib/orm';
 import { courseRepository, rideRepository } from 'lib/orm';
 import { rideTracks } from 'lib/ride_tracks';
+import type { RoundTripTarget } from 'lib/round_trip';
 import { ANY_GRADE_PCT, DEFAULT_MAX_GRADE_PCT, type HillPreference, MAX_GRADE_CHOICES_PCT } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
 import { smartDistanceUnitFormat } from 'lib/units';
@@ -49,6 +50,7 @@ import type { MapMarkerArg } from './map/Marker';
 import type { OpenStreetMapArg } from './map/OpenStreetMap';
 import type { RideHeatmapLayerArgs } from './map/RideHeatmapLayer';
 import type { RoutePlannerArg } from './map/RoutePlanner';
+import RoundTripButton from './RoundTripButton';
 import RouteOptions, { type RoutingMode } from './RouteOptions';
 import SurfaceBar from './SurfaceBar';
 
@@ -115,48 +117,6 @@ function Stat({ value, label }: { value: string; label: string }) {
 			</Typography>
 		</Box>
 	);
-}
-
-/**
- * The elevation model includes buildings and bridges, which show up as short
- * spikes along city routes.  Elevation is averaged over this distance either
- * side of each point before summing the climb, and rises smaller than
- * `CLIMB_THRESHOLD_M` are ignored.
- */
-const CLIMB_SMOOTHING_M = 150;
-const CLIMB_THRESHOLD_M = 3;
-
-/** Approximate total climb in metres. */
-function elevationGainM(course: CourseData): number {
-	let gain = 0;
-	for (const track of course.tracks) {
-		for (const seg of track.segments) {
-			const pts = seg.trackpoints.filter((tp) => tp.ele != null);
-			if (pts.length < 2) continue;
-			// Cumulative distance along the segment.
-			const dist = [0];
-			for (let i = 1; i < pts.length; i++) {
-				dist.push(dist[i - 1] + haversine([pts[i - 1].lat, pts[i - 1].lon], [pts[i].lat, pts[i].lon]));
-			}
-			// Sliding-window mean of elevation within ±CLIMB_SMOOTHING_M.
-			let lo = 0;
-			let hi = 0;
-			let sum = 0;
-			let base: number | undefined;
-			for (let i = 0; i < pts.length; i++) {
-				while (hi < pts.length && dist[hi] <= dist[i] + CLIMB_SMOOTHING_M) sum += pts[hi++].ele;
-				while (dist[lo] < dist[i] - CLIMB_SMOOTHING_M) sum -= pts[lo++].ele;
-				const ele = sum / (hi - lo);
-				if (base === undefined || ele < base) {
-					base = ele;
-				} else if (ele - base >= CLIMB_THRESHOLD_M) {
-					gain += ele - base;
-					base = ele;
-				}
-			}
-		}
-	}
-	return gain;
 }
 
 function MyLocationButton({
@@ -245,6 +205,7 @@ export default function RoutePlannerPanel({
 	/** Steepest grade when seeking climbs, in percent, or ANY_GRADE_PCT. */
 	const [maxGradePct, setMaxGradePct] = useState<number>(DEFAULT_MAX_GRADE_PCT.seek);
 	const [showHeatmap, setShowHeatmap] = useState(false);
+	const [roundTripRequest, setRoundTripRequest] = useState<RoundTripTarget | null>(null);
 	// Remember the surface preference between visits.  Read after mount so
 	// the server-rendered markup matches the first client render.
 	useEffect(() => {
@@ -305,6 +266,7 @@ export default function RoutePlannerPanel({
 	const [lastSavedCourse, setLastSavedCourse] = useState<CourseData | null>(null);
 	const [isSaving, setIsSaving] = useState(false);
 	const [snack, setSnack] = useState<{ text: string; severity: 'error' | 'info' } | null>(null);
+	const showNotice = useCallback((text: string) => setSnack({ text, severity: 'info' }), []);
 	const showError = useCallback((text: string) => setSnack({ text, severity: 'error' }), []);
 	const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 	/** Too little room beside the sidebar for labels on every tool. */
@@ -417,7 +379,12 @@ export default function RoutePlannerPanel({
 	const hasUnsavedChanges = Boolean(routeHasData && course !== lastSavedCourse);
 
 	const distanceM = useMemo(() => (course ? courseDistanceM(course) : 0), [course]);
-	const climbM = useMemo(() => (course ? elevationGainM(course) : 0), [course]);
+	const climbM = useMemo(
+		() =>
+			course?.tracks.flatMap((t) => t.segments).reduce((sum, seg) => sum + elevationGainM(seg.trackpoints), 0) ??
+			0,
+		[course]
+	);
 	const climbs = useMemo(
 		() => (course ? findClimbs(course.tracks.flatMap((t) => t.segments.flatMap((s) => s.trackpoints))) : []),
 		[course]
@@ -581,9 +548,20 @@ export default function RoutePlannerPanel({
 								onMaxGradeChange={handleMaxGradeChange}
 								avoidUnpaved={avoidUnpaved}
 								onAvoidUnpavedChange={handleAvoidUnpavedChange}
-								// On phones the button gets a row of its own; elsewhere it
+								// On phones it shares a second row with the round trip button; elsewhere it
 								// takes what the other tools leave, up to a set width.
-								sx={{ order: { xs: 10, sm: 0 }, flex: { xs: '1 0 100%', sm: '0 1 240px' } }}
+								sx={{
+									order: { xs: 10, sm: 0 },
+									flex: { xs: '1 0 calc(100% - 48px)', sm: '0 1 240px' },
+								}}
+							/>
+						)}
+						{editMode && (
+							<RoundTripButton
+								onCreate={setRoundTripRequest}
+								hasRoute={Boolean(routeHasData)}
+								compact={isCompact}
+								sx={{ flex: 'none', order: { xs: 11, sm: 0 } }}
 							/>
 						)}
 						<Box sx={{ flex: 1 }} />
@@ -653,7 +631,9 @@ export default function RoutePlannerPanel({
 									avoidUnpaved={avoidUnpaved}
 									hills={hills}
 									maxGradePct={hills === 'seek' ? maxGradePct : undefined}
+									roundTripRequest={roundTripRequest}
 									onRoutingError={showError}
+									onNotice={showNotice}
 								/>
 							) : null}
 							{course && !editMode ? <DynamicCourse course={course} /> : null}

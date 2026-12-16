@@ -12,6 +12,7 @@ import {
 	DOUBTFUL_PENALTY,
 	MAX_SPEED_MS,
 	MIN_FACTOR,
+	RIDDEN_PENALTY,
 	type RouteOptions,
 	SEEK_FLAT_FACTOR,
 	SEEK_FULL_GRADE,
@@ -552,6 +553,14 @@ export class RoutingGraph {
 			if (excess > 0) c += excess * TOO_STEEP_S_PER_M * (this.edgeMain[e] ? TOO_STEEP_MAIN_ROAD_SHARE : 1);
 			return c;
 		};
+		/** Longitudes of the points ridden before by latitude.  Routes carry the exact node positions. */
+		const ridden = new Map<number, Set<number>>();
+		for (const { lat, lon } of options.avoidRoads ?? []) {
+			const lons = ridden.get(lat);
+			if (lons) lons.add(lon);
+			else ridden.set(lat, new Set([lon]));
+		}
+		const wasRidden = (i: number) => ridden.get(this.lat[i])?.has(this.lon[i]) ?? false;
 
 		const s = this.snap(from);
 		const g = this.snap(to);
@@ -662,9 +671,10 @@ export class RoutingGraph {
 			}
 
 			const au = along.get(u);
+			const riddenU = ridden.size > 0 && wasRidden(u);
 			for (const e of this.adj[u]) {
 				const v = this.edgeTo[e];
-				let nd = du + cost(e);
+				let nd = du + cost(e) * (riddenU && wasRidden(v) ? RIDDEN_PENALTY : 1);
 				if (au !== undefined) nd += turnBack(this.lat[u], this.lon[u], this.lat[v], this.lon[v]);
 				if (nd < (dist.get(v) ?? Infinity)) {
 					dist.set(v, nd);
