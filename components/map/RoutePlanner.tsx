@@ -13,6 +13,7 @@ import { routeColors } from 'lib/tokens';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleMarker, Marker, Polyline, Popup, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import RouteInserter from './RouteInserter';
 import 'leaflet/dist/leaflet.css';
 
 // ---------------------------------------------------------------------------
@@ -48,6 +49,7 @@ const MAX_HISTORY = 100;
 type RoutePlannerAction =
 	| { type: 'ADD_POINT'; waypoint: Coord; segment: EleCoord[] }
 	| { type: 'MOVE_WAYPOINT'; index: number; waypoint: Coord; prevSegment?: EleCoord[]; nextSegment?: EleCoord[] }
+	| { type: 'INSERT_WAYPOINT'; index: number; waypoint: Coord; prevSegment: EleCoord[]; nextSegment: EleCoord[] }
 	| { type: 'DELETE_WAYPOINT'; index: number; newSegment?: EleCoord[] }
 	| { type: 'UNDO' }
 	| { type: 'REDO' }
@@ -55,8 +57,8 @@ type RoutePlannerAction =
 	| { type: 'SET_ROUTING'; value: boolean };
 
 /**
- * Wraps the edit reducer with an undo/redo history: every edit (add, move,
- * delete, clear) stores a snapshot of the route before it, UNDO restores
+ * Wraps the edit reducer with an undo/redo history: every edit (add, insert,
+ * move, delete, clear) stores a snapshot of the route before it, UNDO restores
  * the most recent snapshot and REDO re-applies an undone one.
  */
 function routePlannerReducer(state: RoutePlannerState, action: RoutePlannerAction): RoutePlannerState {
@@ -123,6 +125,21 @@ function editReducer(state: RoutePlannerState, action: RoutePlannerAction): Rout
 				newSegments[action.index + 1] = action.nextSegment;
 			}
 			return { ...state, waypoints: newWaypoints, segments: newSegments, isRouting: false };
+		}
+		case 'INSERT_WAYPOINT': {
+			// Between waypoints index - 1 and index: two legs replace the one there was.
+			const { index, waypoint, prevSegment, nextSegment } = action;
+			return {
+				...state,
+				waypoints: [...state.waypoints.slice(0, index), waypoint, ...state.waypoints.slice(index)],
+				segments: [
+					...state.segments.slice(0, index),
+					prevSegment,
+					nextSegment,
+					...state.segments.slice(index + 1),
+				],
+				isRouting: false,
+			};
 		}
 		case 'DELETE_WAYPOINT': {
 			const { index } = action;
@@ -207,6 +224,9 @@ function courseToInitialState(course: CourseData | null | undefined): RoutePlann
 	return { waypoints, segments, isRouting: false, history: [], future: [] };
 }
 
+/** Size of the area that reacts to the pointer around a waypoint's dot, px. */
+const WAYPOINT_HIT_SIZE = 28;
+
 function createWaypointIcon(type: 'start' | 'end' | 'via') {
 	const colors: Record<typeof type, string> = {
 		start: routeColors.start,
@@ -215,18 +235,23 @@ function createWaypointIcon(type: 'start' | 'end' | 'via') {
 	};
 	const color = colors[type];
 	const size = type === 'via' ? 10 : 14;
+	// The dot sits in a larger transparent box that's easier to grab, and keeps
+	// a near miss from adding another waypoint on the route next to it.
 	return L.divIcon({
 		className: '',
 		html: `<div style="
+			width:${WAYPOINT_HIT_SIZE}px;height:${WAYPOINT_HIT_SIZE}px;
+			display:grid;place-items:center;
+			cursor:grab;
+		"><div style="
 			width:${size}px;height:${size}px;
 			background:${color};
 			border:2px solid #fafafa;
 			border-radius:50%;
 			box-shadow:0 1px 4px rgba(0,0,0,0.5);
-			cursor:grab;
-		"></div>`,
-		iconSize: [size, size],
-		iconAnchor: [size / 2, size / 2],
+		"></div></div>`,
+		iconSize: [WAYPOINT_HIT_SIZE, WAYPOINT_HIT_SIZE],
+		iconAnchor: [WAYPOINT_HIT_SIZE / 2, WAYPOINT_HIT_SIZE / 2],
 	});
 }
 
@@ -736,40 +761,55 @@ export default function RoutePlanner({
 		dispatch({ type: 'DELETE_WAYPOINT', index, newSegment });
 	};
 
+	/** A leg's path without its first point, or a straight line if it can't be routed. */
+	const routeOrLine = async (from: Coord, to: Coord, approach?: Coord): Promise<EleCoord[]> => {
+		try {
+			return (await routeSegment(from, to, approach)).slice(1);
+		} catch (err) {
+			reportRoutingError(err, 'drew a straight line instead');
+			return [to];
+		}
+	};
+
+	/**
+	 * Route the legs on either side of a waypoint; a side without a neighbour
+	 * is left undefined.  `before` is the route up to the previous waypoint.
+	 */
+	const routeBothSides = async (before: Coord[][], prev: Coord | undefined, wp: Coord, next: Coord | undefined) => {
+		setPendingLegs([prev && [prev, wp], next && [wp, next]].filter((leg): leg is Coord[] => !!leg));
+		dispatch({ type: 'SET_ROUTING', value: true });
+		const prevSegment = prev && (await routeOrLine(prev, wp, approachTo(before, before.length - 1)));
+		const nextSegment =
+			next && (await routeOrLine(wp, next, prevSegment && approachTo([...before, prevSegment], before.length)));
+		return { prevSegment, nextSegment };
+	};
+
 	/** Re-route the segments adjacent to a dragged waypoint. */
 	const handleMoveWaypoint = async (index: number, newWp: Coord) => {
 		const { waypoints, segments, isRouting } = stateRef.current;
 		if (isRouting) return;
-		setPendingLegs(
-			[
-				index > 0 && [waypoints[index - 1], newWp],
-				index < waypoints.length - 1 && [newWp, waypoints[index + 1]],
-			].filter((leg): leg is Coord[] => !!leg)
+		const legs = await routeBothSides(segments.slice(0, index), waypoints[index - 1], newWp, waypoints[index + 1]);
+		dispatch({ type: 'MOVE_WAYPOINT', index, waypoint: newWp, ...legs });
+	};
+
+	/** Add a waypoint pulled out of the route, and route the legs on both sides of it. */
+	const handleInsertWaypoint = async (index: number, newWp: Coord) => {
+		const { waypoints, segments, isRouting } = stateRef.current;
+		if (isRouting) return;
+		setPendingPoint(newWp);
+		const { prevSegment, nextSegment } = await routeBothSides(
+			segments.slice(0, index),
+			waypoints[index - 1],
+			newWp,
+			waypoints[index]
 		);
-		dispatch({ type: 'SET_ROUTING', value: true });
+		dispatch({ type: 'INSERT_WAYPOINT', index, waypoint: newWp, prevSegment, nextSegment });
+	};
 
-		let prevSegment: Coord[] | undefined;
-		let nextSegment: Coord[] | undefined;
-
-		try {
-			if (index > 0) {
-				const routeCoords = await routeSegment(waypoints[index - 1], newWp, approachTo(segments, index - 1));
-				prevSegment = routeCoords.slice(1);
-			}
-			if (index < waypoints.length - 1) {
-				const approach = prevSegment
-					? approachTo([...segments.slice(0, index), prevSegment], index)
-					: approachTo(segments, index);
-				const routeCoords = await routeSegment(newWp, waypoints[index + 1], approach);
-				nextSegment = routeCoords.slice(1);
-			}
-		} catch (err) {
-			reportRoutingError(err, 'drew a straight line instead');
-			if (index > 0) prevSegment = [newWp];
-			if (index < waypoints.length - 1) nextSegment = [waypoints[index + 1]];
-		}
-
-		dispatch({ type: 'MOVE_WAYPOINT', index, waypoint: newWp, prevSegment, nextSegment });
+	/** Add a waypoint on the route itself, which stays as it is. */
+	const handleSplitLeg = (index: number, waypoint: Coord, prevSegment: EleCoord[], nextSegment: EleCoord[]) => {
+		if (stateRef.current.isRouting) return;
+		dispatch({ type: 'INSERT_WAYPOINT', index, waypoint, prevSegment, nextSegment });
 	};
 
 	// Keyboard shortcuts: Ctrl/Cmd+Z → undo; Ctrl/Cmd+Shift+Z or Ctrl+Y → redo.
@@ -857,6 +897,13 @@ export default function RoutePlanner({
 					pathOptions={{ color: routeColors.routeLine, weight: 4, opacity: 0.85 }}
 				/>
 			)}
+			<RouteInserter
+				segments={state.segments}
+				waypoints={state.waypoints}
+				disabled={state.isRouting}
+				onSplit={handleSplitLeg}
+				onInsert={handleInsertWaypoint}
+			/>
 
 			{state.waypoints.map(({ lat, lon }, i) => {
 				const isStart = i === 0;

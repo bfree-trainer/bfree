@@ -672,7 +672,8 @@ export default function RoutePlannerPanel({
 									color="text.secondary"
 									sx={{ textAlign: 'center', whiteSpace: { xs: 'normal', sm: 'nowrap' } }}
 								>
-									Click the map to add waypoints · drag to move · click a waypoint to remove it
+									Click the map to add waypoints · drag the route to reshape it · click a waypoint to
+									remove it
 								</Typography>
 							</Paper>
 						)}
