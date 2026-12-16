@@ -70,3 +70,27 @@ export async function forEachLimited<T>(items: T[], limit: number, fn: (item: T)
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Number of cached files. */
+export async function cacheCount(): Promise<number> {
+	const db = await openDb();
+	if (!db) return 0;
+	return new Promise((resolve, reject) => {
+		const req = db.transaction(STORE).objectStore(STORE).count();
+		req.onsuccess = () => resolve(req.result);
+		req.onerror = () => reject(req.error);
+	});
+}
+
+/** Delete everything cached. */
+export async function cacheClear(): Promise<void> {
+	const db = await openDb();
+	if (!db) return;
+	await new Promise<void>((resolve, reject) => {
+		const tx = db.transaction(STORE, 'readwrite');
+		tx.objectStore(STORE).clear();
+		tx.oncomplete = () => resolve();
+		tx.onerror = () => reject(tx.error);
+		tx.onabort = () => reject(tx.error);
+	});
+}

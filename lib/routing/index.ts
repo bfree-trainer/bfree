@@ -8,6 +8,7 @@ import type { ProfilePoint } from './graph';
 import { getOsrmRoute } from './osrm';
 import type { HillPreference, RouteOptions } from './profile';
 import type { SourceConfig } from './source';
+import { cacheClear } from './tile_cache';
 import type { WorkerRequest, WorkerResponse } from './worker';
 
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
@@ -15,6 +16,24 @@ type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : n
 let worker: Worker | null = null;
 let nextId = 1;
 const pending = new Map<number, { resolve: (r: WorkerResponse) => void; reject: (e: Error) => void }>();
+
+/** Stop the worker, failing everything in flight; the next call starts a fresh one. */
+function stopWorker(reason: string) {
+	for (const p of pending.values()) p.reject(new Error(reason));
+	pending.clear();
+	worker?.terminate();
+	worker = null;
+}
+
+/**
+ * Delete the road and elevation data downloaded for routing, both stored and
+ * in memory.
+ */
+export async function clearRoutingData(): Promise<void> {
+	// First, or it could store another download after the cache is emptied.
+	stopWorker('The map data was cleared.');
+	await cacheClear();
+}
 
 function getWorker(): Worker {
 	if (!worker) {
@@ -28,12 +47,7 @@ function getWorker(): Worker {
 			else p.resolve(msg);
 		};
 		worker.onerror = (ev) => {
-			// A crashed worker fails everything in flight; the next call starts a fresh one.
-			const err = new Error(`Routing worker failed: ${ev.message}`);
-			for (const p of pending.values()) p.reject(err);
-			pending.clear();
-			worker?.terminate();
-			worker = null;
+			stopWorker(`Routing worker failed: ${ev.message}`);
 		};
 	}
 	return worker;
