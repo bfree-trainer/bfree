@@ -443,6 +443,7 @@ export default function RoutePlanner({
 	popularityRouting = false,
 	avoidUnpaved = false,
 	hills = 'neutral',
+	maxGradePct,
 	onRoutingError,
 }: {
 	setCourse: (c: CourseData) => void;
@@ -454,6 +455,8 @@ export default function RoutePlanner({
 	avoidUnpaved?: boolean;
 	/** Whether routes avoid hills, seek climbs, or just count climbing time. */
 	hills?: HillPreference;
+	/** Steepest grade to route over, in percent; defaults to one suiting `hills`. */
+	maxGradePct?: number;
 	/** Called with a user-facing message when a leg can't be routed. */
 	onRoutingError?: (message: string) => void;
 }) {
@@ -542,7 +545,12 @@ export default function RoutePlanner({
 				waypoints = [from, ...popularWps, to];
 			}
 		}
-		return getRoute(waypoints, { avoidUnpaved: avoidUnpavedRef.current, hills: hillsRef.current, approach });
+		return getRoute(waypoints, {
+			avoidUnpaved: avoidUnpavedRef.current,
+			hills: hillsRef.current,
+			maxGradePct: maxGradeRef.current,
+			approach,
+		});
 	};
 
 	// Routing preferences apply to legs routed from now on (new waypoints,
@@ -560,9 +568,11 @@ export default function RoutePlanner({
 
 	const avoidUnpavedRef = useRef(avoidUnpaved);
 	const hillsRef = useRef(hills);
+	const maxGradeRef = useRef(maxGradePct);
 	useEffect(() => {
 		avoidUnpavedRef.current = avoidUnpaved;
 		hillsRef.current = hills;
+		maxGradeRef.current = maxGradePct;
 	});
 
 	// Track whether this is the initial mount — skip the first sync so that

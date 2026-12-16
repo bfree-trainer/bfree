@@ -7,12 +7,16 @@ import {
 	AVOID_LINEAR,
 	AVOID_QUADRATIC,
 	CLIMB_NEUTRAL_S_PER_M,
+	DEFAULT_MAX_GRADE_PCT,
 	MAX_SPEED_MS,
 	MIN_FACTOR,
 	type RouteOptions,
 	SEEK_FLAT_FACTOR,
 	SEEK_FULL_GRADE,
+	TOO_STEEP_MAIN_ROAD_SHARE,
+	TOO_STEEP_S_PER_M,
 	UNPAVED_PENALTY,
+	type WayProfile,
 	type WayTags,
 	wayProfile,
 } from './profile';
@@ -190,8 +194,12 @@ export class RoutingGraph {
 	private edgeLen: number[] = [];
 	/** Per edge: metres climbed riding it (sum of the ups along it). */
 	private edgeClimb: number[] = [];
+	/** Per edge: metres descended riding it. */
+	private edgeDrop: number[] = [];
 	/** Per edge: 1 on a bridge or in a tunnel. */
 	private edgeBrunnel: number[] = [];
+	/** Per edge: 1 on a main road. */
+	private edgeMain: number[] = [];
 
 	/** Undirected segments for snapping; each references its directed edges (or -1). */
 	private segA: number[] = [];
@@ -233,14 +241,7 @@ export class RoutingGraph {
 			// height: ride straight from one end to the other instead.
 			if (profile.brunnel && idx.length > 2) this.levelOut(idx);
 			for (let i = 0; i + 1 < idx.length; i++) {
-				this.addSegment(
-					idx[i],
-					idx[i + 1],
-					profile.forward,
-					profile.backward,
-					profile.unpaved,
-					profile.brunnel
-				);
+				this.addSegment(idx[i], idx[i + 1], profile);
 			}
 		}
 		this.pendingCoords.clear();
@@ -334,29 +335,32 @@ export class RoutingGraph {
 		from: number,
 		to: number,
 		cost: number,
-		unpaved: boolean,
 		len: number,
 		climb: number,
-		brunnel: boolean
+		drop: number,
+		way: WayProfile
 	): number {
 		const e = this.edgeTo.length;
 		this.edgeTo.push(to);
 		this.edgeCost.push(cost);
-		this.edgeUnpaved.push(unpaved ? 1 : 0);
+		this.edgeUnpaved.push(way.unpaved ? 1 : 0);
 		this.edgeLen.push(len);
 		this.edgeClimb.push(climb);
-		this.edgeBrunnel.push(brunnel ? 1 : 0);
+		this.edgeDrop.push(drop);
+		this.edgeBrunnel.push(way.brunnel ? 1 : 0);
+		this.edgeMain.push(way.mainRoad ? 1 : 0);
 		this.adj[from].push(e);
 		return e;
 	}
 
-	private addSegment(a: number, b: number, fwdPerM: number, bwdPerM: number, unpaved: boolean, brunnel: boolean) {
+	private addSegment(a: number, b: number, way: WayProfile) {
 		if (a === b) return;
 		const len = distM(this.lat[a], this.lon[a], this.lat[b], this.lon[b]);
 		this.union(a, b);
+		const { forward, backward, brunnel } = way;
 		const [up, down] = this.climbs(a, b, len, brunnel);
-		const fwd = fwdPerM > 0 ? this.addEdge(a, b, len * fwdPerM, unpaved, len, up, brunnel) : -1;
-		const bwd = bwdPerM > 0 ? this.addEdge(b, a, len * bwdPerM, unpaved, len, down, brunnel) : -1;
+		const fwd = forward > 0 ? this.addEdge(a, b, len * forward, len, up, down, way) : -1;
+		const bwd = backward > 0 ? this.addEdge(b, a, len * backward, len, down, up, way) : -1;
 
 		const s = this.segA.length;
 		this.segA.push(a);
@@ -470,13 +474,18 @@ export class RoutingGraph {
 		// Penalties only ever add to the plain cost, so the A* heuristic stays admissible.
 		const unpavedPenalty = options.avoidUnpaved ? UNPAVED_PENALTY : 1;
 		const hills = options.hills ?? 'neutral';
+		const maxGrade = (options.maxGradePct ?? DEFAULT_MAX_GRADE_PCT[hills]) / 100;
 		const cost = (e: number) => {
 			let c = this.edgeUnpaved[e] ? this.edgeCost[e] * unpavedPenalty : this.edgeCost[e];
 			const climb = this.edgeClimb[e];
-			const grade = this.edgeLen[e] > 0 ? climb / this.edgeLen[e] : 0;
+			const len = this.edgeLen[e];
+			const grade = len > 0 ? climb / len : 0;
+			// Metres climbed or descended beyond what the maximum grade allows.
+			const excess = Math.max(climb, this.edgeDrop[e]) - maxGrade * len;
 			if (hills === 'seek') c *= SEEK_FLAT_FACTOR - (SEEK_FLAT_FACTOR - 1) * Math.min(1, grade / SEEK_FULL_GRADE);
 			else if (hills === 'avoid') c *= 1 + grade * AVOID_LINEAR + grade * grade * AVOID_QUADRATIC;
 			else c += climb * CLIMB_NEUTRAL_S_PER_M;
+			if (excess > 0) c += excess * TOO_STEEP_S_PER_M * (this.edgeMain[e] ? TOO_STEEP_MAIN_ROAD_SHARE : 1);
 			return c;
 		};
 

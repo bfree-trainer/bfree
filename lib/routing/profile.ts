@@ -22,6 +22,8 @@ export type WayProfile = {
 	unpaved: boolean;
 	/** On a bridge or in a tunnel, where the terrain height isn't the road's. */
 	brunnel: boolean;
+	/** A main road (tertiary or bigger), built to a moderate grade. */
+	mainRoad: boolean;
 };
 
 export type HillPreference = 'avoid' | 'neutral' | 'seek';
@@ -36,6 +38,12 @@ export type RouteOptions = {
 	 * time climbing takes.
 	 */
 	hills?: HillPreference;
+	/**
+	 * Steepest grade, in percent, the route should ride up or down; steeper
+	 * roads and paths are used only when there's no other way.  Defaults to
+	 * `DEFAULT_MAX_GRADE_PCT` for the hill preference.
+	 */
+	maxGradePct?: number;
 	/** A* heuristic weight; see `HEURISTIC_WEIGHT`.  For tuning and tests. */
 	heuristicWeight?: number;
 	/**
@@ -75,6 +83,34 @@ export const AVOID_QUADRATIC = 200;
  */
 export const SEEK_FLAT_FACTOR = 2.5;
 export const SEEK_FULL_GRADE = 0.06;
+
+/**
+ * Steepest grades routes use by default, in percent.  Long road climbs such
+ * as Alpe d'Huez or Mont Ventoux average 8–9 % with stretches near 12 %;
+ * much beyond that is usually a footpath or track that few riders could
+ * climb, and that a trainer course shouldn't ask them to.
+ */
+export const DEFAULT_MAX_GRADE_PCT: Record<HillPreference, number> = { avoid: 8, neutral: 12, seek: 12 };
+/** Grade choices offered when seeking climbs. */
+export const MAX_GRADE_CHOICES_PCT = [8, 10, 12, 15, 20] as const;
+/**
+ * Cost, in perceived seconds, of each metre climbed or descended beyond what
+ * the maximum grade allows over the same distance.  Charging the excess
+ * height, rather than flagging steep segments, adds up over a long steep path
+ * but stays small on a hairpin bend, where a few metres of road look steep
+ * in the coarse terrain data.  Not a ban, so a waypoint that can only be
+ * reached that way still gets a route.
+ */
+export const TOO_STEEP_S_PER_M = 30;
+/**
+ * Share of that cost charged on main roads.  They are rarely steeper than
+ * the limit; where one is cut into a mountainside, the ~30 m terrain data
+ * picks up the slope beside it and reads 15-25 % on a 10 % road.
+ */
+export const TOO_STEEP_MAIN_ROAD_SHARE = 0.2;
+const MAIN_ROADS = new Set(
+	['trunk', 'primary', 'secondary', 'tertiary'].flatMap((highway) => [highway, `${highway}_link`])
+);
 
 /** Highway types requested from OSM.  Everything else is ignored. */
 export const ROUTABLE_HIGHWAYS = [
@@ -326,5 +362,5 @@ export function wayProfile(tags: WayTags): WayProfile | null {
 	if (tags['oneway:bicycle'] === 'yes') backward = push;
 
 	const brunnel = (!!tags.bridge && tags.bridge !== 'no') || (!!tags.tunnel && tags.tunnel !== 'no');
-	return { forward, backward, unpaved: isUnpaved(tags), brunnel };
+	return { forward, backward, unpaved: isUnpaved(tags), brunnel, mainRoad: MAIN_ROADS.has(highway) };
 }
