@@ -518,6 +518,7 @@ export default function RoutePlanner({
 	initialCourse,
 	popularityRouting = false,
 	avoidUnpaved = false,
+	fewerTurns = false,
 	hills = 'neutral',
 	maxGradePct,
 	roundTripRequest,
@@ -531,6 +532,8 @@ export default function RoutePlanner({
 	popularityRouting?: boolean;
 	/** When true, routes stay off gravel and other unpaved surfaces where possible. */
 	avoidUnpaved?: boolean;
+	/** When true, routes stay on the same road rather than save a little distance. */
+	fewerTurns?: boolean;
 	/** Whether routes avoid hills, seek climbs, or just count climbing time. */
 	hills?: HillPreference;
 	/** Steepest grade to route over, in percent; defaults to one suiting `hills`. */
@@ -647,6 +650,7 @@ export default function RoutePlanner({
 		}
 		return getRoute(waypoints, {
 			avoidUnpaved: avoidUnpavedRef.current,
+			fewerTurns: fewerTurnsRef.current,
 			hills: hillsRef.current,
 			maxGradePct: maxGradeRef.current,
 			approach,
@@ -670,10 +674,12 @@ export default function RoutePlanner({
 	}, [state.isRouting]);
 
 	const avoidUnpavedRef = useRef(avoidUnpaved);
+	const fewerTurnsRef = useRef(fewerTurns);
 	const hillsRef = useRef(hills);
 	const maxGradeRef = useRef(maxGradePct);
 	useEffect(() => {
 		avoidUnpavedRef.current = avoidUnpaved;
+		fewerTurnsRef.current = fewerTurns;
 		hillsRef.current = hills;
 		maxGradeRef.current = maxGradePct;
 	});

@@ -19,6 +19,9 @@ import {
 	SurfaceClass,
 	TOO_STEEP_MAIN_ROAD_SHARE,
 	TOO_STEEP_S_PER_M,
+	TURN_COST_S,
+	TURN_FULL_ANGLE,
+	TURN_MIN_ANGLE,
 	UNPAVED_PENALTY,
 	type WayProfile,
 	type WayTags,
@@ -207,6 +210,7 @@ export class RoutingGraph {
 	private ufParent: number[] = [];
 	private ufSize: number[] = [];
 
+	private edgeFrom: number[] = [];
 	private edgeTo: number[] = [];
 	private edgeCost: number[] = [];
 	private edgeSurface: SurfaceClass[] = [];
@@ -365,6 +369,7 @@ export class RoutingGraph {
 		way: WayProfile
 	): number {
 		const e = this.edgeTo.length;
+		this.edgeFrom.push(from);
 		this.edgeTo.push(to);
 		this.edgeCost.push(cost);
 		this.edgeSurface.push(way.surface);
@@ -627,64 +632,105 @@ export class RoutingGraph {
 			return hw * (flat + (up > 0 ? up * climbRate : 0));
 		};
 
+		// What the search keeps track of is normally just the node it has
+		// reached.  What a turn costs also depends on the way it got there, so
+		// with `fewerTurns` it's the edge that was ridden to the node instead,
+		// which takes a few times more work.  A start exactly on a node has no
+		// edge; it's written as a negative number.
+		const byEdge = options.fewerTurns ?? false;
+		const nodeOf = (state: number) => (!byEdge ? state : state < 0 ? -state - 1 : this.edgeTo[state]);
+		const startState = (node: number, edge?: number) => (!byEdge ? node : (edge ?? -node - 1));
+		/** Cost of turning from an edge towards a point, if there's another way to go on. */
+		const turnCost = (state: number, lat: number, lon: number): number => {
+			if (!byEdge || state < 0) return 0;
+			const a = this.edgeFrom[state];
+			const u = this.edgeTo[state];
+			const angle = angleDiff(
+				bearing(this.lat[a], this.lon[a], this.lat[u], this.lon[u]),
+				bearing(this.lat[u], this.lon[u], lat, lon)
+			);
+			if (angle <= TURN_MIN_ANGLE) return 0;
+			// A bend with no junction isn't a turn, however sharp.
+			let onward = -1;
+			const junction = this.adj[u].some((e) => {
+				const v = this.edgeTo[e];
+				if (v === a || v === onward) return false;
+				if (onward >= 0) return true;
+				onward = v;
+				return false;
+			});
+			if (!junction) return 0;
+			return TURN_COST_S * Math.min(1, (angle - TURN_MIN_ANGLE) / (TURN_FULL_ANGLE - TURN_MIN_ANGLE));
+		};
+
 		const dist = new Map<number, number>();
+		/** The state each state was reached from; none for a start. */
 		const prev = new Map<number, number>();
-		/** The edge each node was reached by. */
+		/** The edge each state was reached by; none for a start. */
 		const prevEdge = new Map<number, number>();
 		const heap = new MinHeap();
-		const start = (node: number, cost: number) => {
-			if (cost < (dist.get(node) ?? Infinity)) {
-				dist.set(node, cost);
-				prev.set(node, -1);
+		const start = (node: number, cost: number, edge?: number) => {
+			const state = startState(node, edge);
+			if (cost < (dist.get(state) ?? Infinity)) {
+				dist.set(state, cost);
 				const a = distM(s.lat, s.lon, this.lat[node], this.lon[node]);
-				if (a < UTURN_RADIUS_M) along.set(node, a);
-				else along.delete(node);
-				heap.push(cost + h(node), node);
+				if (a < UTURN_RADIUS_M) along.set(state, a);
+				else along.delete(state);
+				heap.push(cost + h(node), state);
 			}
 		};
 		const sf = fwdCost(s.seg);
 		const sb = bwdCost(s.seg);
-		if (sf >= 0) start(sB, (1 - s.t) * sf + turnBack(s.lat, s.lon, this.lat[sB], this.lon[sB]));
-		if (sb >= 0) start(sA, s.t * sb + turnBack(s.lat, s.lon, this.lat[sA], this.lon[sA]));
+		if (sf >= 0) start(sB, (1 - s.t) * sf + turnBack(s.lat, s.lon, this.lat[sB], this.lon[sB]), this.segFwd[s.seg]);
+		if (sb >= 0) start(sA, s.t * sb + turnBack(s.lat, s.lon, this.lat[sA], this.lon[sA]), this.segBwd[s.seg]);
 		// A start exactly on a node departs along any of that node's edges.
 		if (s.t === 0) start(sA, 0);
 		if (s.t === 1) start(sB, 0);
 
-		let bestEnd = -1;
+		let bestEnd: number | undefined;
 		const closed = new Set<number>();
 		while (heap.size > 0) {
 			if (heap.peekKey() >= best) break;
-			const u = heap.pop();
-			if (closed.has(u)) continue;
+			const state = heap.pop();
+			if (closed.has(state)) continue;
+			const u = nodeOf(state);
 			// All edges of u come from tiles around it: make sure they're
 			// loaded before expanding, so u's adjacency is complete.
 			const loading = ensureLoaded?.(this.lat[u], this.lon[u]);
 			if (loading) await loading;
-			closed.add(u);
-			const du = dist.get(u);
+			closed.add(state);
+			const du = dist.get(state);
 
 			const extra = goalExtra.get(u);
-			if (extra !== undefined && du + extra < best) {
-				best = du + extra;
-				bestEnd = u;
-				direct = false;
+			if (extra !== undefined) {
+				const total = du + extra + (extra > 0 ? turnCost(state, g.lat, g.lon) : 0);
+				if (total < best) {
+					best = total;
+					bestEnd = state;
+					direct = false;
+				}
 			}
 
-			const au = along.get(u);
+			const au = along.get(state);
 			const riddenU = ridden.size > 0 && wasRidden(u);
 			for (const e of this.adj[u]) {
 				const v = this.edgeTo[e];
+				const next = byEdge ? e : v;
 				let nd = du + cost(e) * (riddenU && wasRidden(v) ? RIDDEN_PENALTY : 1);
 				if (au !== undefined) nd += turnBack(this.lat[u], this.lon[u], this.lat[v], this.lon[v]);
-				if (nd < (dist.get(v) ?? Infinity)) {
-					dist.set(v, nd);
-					prev.set(v, u);
-					prevEdge.set(v, e);
+				// Turns only add to the cost: skip working them out when it's too high already.
+				const known = dist.get(next) ?? Infinity;
+				if (nd >= known) continue;
+				nd += turnCost(state, this.lat[v], this.lon[v]);
+				if (nd < known) {
+					dist.set(next, nd);
+					prev.set(next, state);
+					prevEdge.set(next, e);
 					const av =
 						au === undefined ? Infinity : au + distM(this.lat[u], this.lon[u], this.lat[v], this.lon[v]);
-					if (av < UTURN_RADIUS_M) along.set(v, av);
-					else along.delete(v);
-					heap.push(nd + h(v), v);
+					if (av < UTURN_RADIUS_M) along.set(next, av);
+					else along.delete(next);
+					heap.push(nd + h(v), next);
 				}
 			}
 		}
@@ -695,12 +741,13 @@ export class RoutingGraph {
 		if (direct) {
 			path.push({ ...gp, brunnel: this.segBrunnel[s.seg] === 1, surface: this.segSurface[s.seg] });
 		} else {
-			if (bestEnd < 0) return null;
-			const nodes: number[] = [];
-			for (let n = bestEnd; n >= 0; n = prev.get(n)) nodes.push(n);
-			nodes.reverse();
-			nodes.forEach((n, i) => {
-				const e = prevEdge.get(n);
+			if (bestEnd === undefined) return null;
+			const states: number[] = [];
+			for (let st: number | undefined = bestEnd; st !== undefined; st = prev.get(st)) states.push(st);
+			states.reverse();
+			states.forEach((st, i) => {
+				const n = nodeOf(st);
+				const e = prevEdge.get(st);
 				const brunnel = i === 0 ? this.segBrunnel[s.seg] : this.edgeBrunnel[e];
 				const surface = i === 0 ? this.segSurface[s.seg] : this.edgeMappedSurface[e];
 				path.push({ lat: this.lat[n], lon: this.lon[n], brunnel: brunnel === 1, surface });

@@ -98,6 +98,33 @@ function Choice<T extends string | number>({
 	);
 }
 
+/** A setting that's on or off. */
+function SwitchRow({
+	label,
+	checked,
+	onChange,
+}: {
+	label: string;
+	checked: boolean;
+	onChange: (value: boolean) => void;
+}) {
+	return (
+		<FormControlLabel
+			control={<Switch checked={checked} onChange={(e) => onChange(e.target.checked)} />}
+			label={label}
+			labelPlacement="start"
+			slotProps={{ typography: { variant: 'body2', sx: { fontWeight: 500 } } }}
+			sx={{
+				display: 'flex',
+				m: 0,
+				mr: -1,
+				justifyContent: 'space-between',
+				'@media (pointer: coarse)': { minHeight: 48 },
+			}}
+		/>
+	);
+}
+
 export type RouteOptionsProps = {
 	routingMode: RoutingMode;
 	onRoutingModeChange: (value: RoutingMode) => void;
@@ -108,6 +135,8 @@ export type RouteOptionsProps = {
 	onMaxGradeChange: (value: number) => void;
 	avoidUnpaved: boolean;
 	onAvoidUnpavedChange: (value: boolean) => void;
+	fewerTurns: boolean;
+	onFewerTurnsChange: (value: boolean) => void;
 	/** Styles for the button, e.g. its place in a toolbar. */
 	sx?: SxProps<Theme>;
 };
@@ -126,6 +155,8 @@ export default function RouteOptions({
 	onMaxGradeChange,
 	avoidUnpaved,
 	onAvoidUnpavedChange,
+	fewerTurns,
+	onFewerTurnsChange,
 	sx,
 }: RouteOptionsProps) {
 	const buttonRef = useRef<HTMLButtonElement>(null);
@@ -135,6 +166,7 @@ export default function RouteOptions({
 	const summary = [
 		hills === 'seek' && maxGradePct !== ANY_GRADE_PCT ? `Climbs to ${maxGradePct}%` : HILL_LABELS[hills],
 		avoidUnpaved && 'no gravel',
+		fewerTurns && 'fewer turns',
 		routingMode === 'popular' && 'my usual roads',
 	]
 		.filter(Boolean)
@@ -214,18 +246,10 @@ export default function RouteOptions({
 						{ value: 'popular', label: 'My usual roads' },
 					]}
 				/>
-				<FormControlLabel
-					control={<Switch checked={avoidUnpaved} onChange={(e) => onAvoidUnpavedChange(e.target.checked)} />}
-					label="Avoid gravel"
-					labelPlacement="start"
-					slotProps={{ typography: { variant: 'body2', sx: { fontWeight: 500 } } }}
-					sx={{
-						m: 0,
-						mr: -1,
-						justifyContent: 'space-between',
-						'@media (pointer: coarse)': { minHeight: 48 },
-					}}
-				/>
+				<Box>
+					<SwitchRow label="Avoid gravel" checked={avoidUnpaved} onChange={onAvoidUnpavedChange} />
+					<SwitchRow label="Fewer turns" checked={fewerTurns} onChange={onFewerTurnsChange} />
+				</Box>
 				<Typography variant="caption" color="text.secondary">
 					Changes apply to the parts you plan next.
 				</Typography>

@@ -75,6 +75,7 @@ const DynamicHeatmapLayer = dynamic<RideHeatmapLayerArgs>(() => import('./map/Ri
 
 const DEFAULT_COURSE_NAME = 'Untitled';
 const AVOID_UNPAVED_KEY = 'bfree.routing.avoidUnpaved';
+const FEWER_TURNS_KEY = 'bfree.routing.fewerTurns';
 const HILLS_KEY = 'bfree.routing.hills';
 const MAX_GRADE_KEY = 'bfree.routing.maxGrade';
 const HILL_PREFERENCES: readonly HillPreference[] = ['neutral', 'avoid', 'seek'];
@@ -205,6 +206,7 @@ export default function RoutePlannerPanel({
 	const [routePlannerKey, setRoutePlannerKey] = useState(0);
 	const [routingMode, setRoutingMode] = useState<RoutingMode>('roads');
 	const [avoidUnpaved, setAvoidUnpaved] = useState(false);
+	const [fewerTurns, setFewerTurns] = useState(false);
 	const [hills, setHills] = useState<HillPreference>('neutral');
 	/** Steepest grade when seeking climbs, in percent, or ANY_GRADE_PCT. */
 	const [maxGradePct, setMaxGradePct] = useState<number>(DEFAULT_MAX_GRADE_PCT.seek);
@@ -217,6 +219,7 @@ export default function RoutePlannerPanel({
 	useEffect(() => {
 		try {
 			setAvoidUnpaved(localStorage.getItem(AVOID_UNPAVED_KEY) === '1');
+			setFewerTurns(localStorage.getItem(FEWER_TURNS_KEY) === '1');
 			const storedHills = localStorage.getItem(HILLS_KEY) as HillPreference | null;
 			if (storedHills && HILL_PREFERENCES.includes(storedHills)) setHills(storedHills);
 			const storedGrade = Number(localStorage.getItem(MAX_GRADE_KEY));
@@ -230,6 +233,14 @@ export default function RoutePlannerPanel({
 		setAvoidUnpaved(value);
 		try {
 			localStorage.setItem(AVOID_UNPAVED_KEY, value ? '1' : '0');
+		} catch {
+			// Not persisted; the choice still applies to this session.
+		}
+	};
+	const handleFewerTurnsChange = (value: boolean) => {
+		setFewerTurns(value);
+		try {
+			localStorage.setItem(FEWER_TURNS_KEY, value ? '1' : '0');
 		} catch {
 			// Not persisted; the choice still applies to this session.
 		}
@@ -554,6 +565,8 @@ export default function RoutePlannerPanel({
 								onMaxGradeChange={handleMaxGradeChange}
 								avoidUnpaved={avoidUnpaved}
 								onAvoidUnpavedChange={handleAvoidUnpavedChange}
+								fewerTurns={fewerTurns}
+								onFewerTurnsChange={handleFewerTurnsChange}
 								// On phones it shares a second row with the round trip button; elsewhere it
 								// takes what the other tools leave, up to a set width.
 								sx={{
@@ -635,6 +648,7 @@ export default function RoutePlannerPanel({
 									initialCourse={course}
 									popularityRouting={routingMode === 'popular'}
 									avoidUnpaved={avoidUnpaved}
+									fewerTurns={fewerTurns}
 									hills={hills}
 									maxGradePct={hills === 'seek' ? maxGradePct : undefined}
 									roundTripRequest={roundTripRequest}
