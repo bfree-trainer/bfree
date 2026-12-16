@@ -60,7 +60,7 @@ async function routeLocally(waypoints: Coord[], options: RouteOptions): Promise<
 	return 'route' in res ? res.route : [];
 }
 
-export { DEFAULT_MAX_GRADE_PCT, MAX_GRADE_CHOICES_PCT } from './profile';
+export { ANY_GRADE_PCT, DEFAULT_MAX_GRADE_PCT, MAX_GRADE_CHOICES_PCT } from './profile';
 export type { HillPreference, ProfilePoint, RouteOptions };
 
 /**

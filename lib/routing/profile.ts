@@ -106,6 +106,8 @@ export const SEEK_FULL_GRADE = 0.06;
 export const DEFAULT_MAX_GRADE_PCT: Record<HillPreference, number> = { avoid: 8, neutral: 12, seek: 12 };
 /** Grade choices offered when seeking climbs. */
 export const MAX_GRADE_CHOICES_PCT = [8, 10, 12, 15, 20] as const;
+/** Maximum grade for no limit at all. */
+export const ANY_GRADE_PCT = Number.POSITIVE_INFINITY;
 /**
  * Cost, in perceived seconds, of each metre climbed or descended beyond what
  * the maximum grade allows over the same distance.  Charging the excess
