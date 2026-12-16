@@ -57,6 +57,7 @@ type RoutePlannerAction =
 	| { type: 'INSERT_WAYPOINT'; index: number; waypoint: Coord; prevSegment: EleCoord[]; nextSegment: EleCoord[] }
 	| { type: 'DELETE_WAYPOINT'; index: number; newSegment?: EleCoord[] }
 	| { type: 'REPLACE_ROUTE'; waypoints: Coord[]; segments: EleCoord[][] }
+	| { type: 'REVERSE' }
 	| { type: 'UNDO' }
 	| { type: 'REDO' }
 	| { type: 'CLEAR' }
@@ -64,7 +65,7 @@ type RoutePlannerAction =
 
 /**
  * Wraps the edit reducer with an undo/redo history: every edit (add, insert,
- * move, delete, replace, clear) stores a snapshot of the route before it, UNDO restores
+ * move, delete, replace, reverse, clear) stores a snapshot of the route before it, UNDO restores
  * the most recent snapshot and REDO re-applies an undone one.
  */
 function routePlannerReducer(state: RoutePlannerState, action: RoutePlannerAction): RoutePlannerState {
@@ -103,6 +104,24 @@ function routePlannerReducer(state: RoutePlannerState, action: RoutePlannerActio
 			return { ...next, history: [...state.history, current].slice(-MAX_HISTORY), future: [] };
 		}
 	}
+}
+
+/** The same route ridden the other way, split at the same waypoints. */
+function reverseSegments(segments: EleCoord[][]): EleCoord[][] {
+	const path = segments.flat();
+	// Each point carries the surface of the road leading up to it, which is
+	// now the road that used to lead away from it.
+	const reversed = path.map(({ surface: _, ...p }, i): EleCoord => {
+		const surface = path[i + 1]?.surface;
+		return surface ? { ...p, surface } : p;
+	});
+	let end = -1;
+	/** Index in `path` of each waypoint: the last point of its segment. */
+	const at = segments.map((segment) => {
+		end += segment.length;
+		return end;
+	});
+	return at.map((from, i) => reversed.slice(from, at[i + 1] ?? from + 1).reverse()).reverse();
 }
 
 function editReducer(state: RoutePlannerState, action: RoutePlannerAction): RoutePlannerState {
@@ -173,6 +192,13 @@ function editReducer(state: RoutePlannerState, action: RoutePlannerAction): Rout
 		}
 		case 'REPLACE_ROUTE':
 			return { ...state, waypoints: action.waypoints, segments: action.segments, isRouting: false };
+		case 'REVERSE':
+			if (state.isRouting || state.waypoints.length < 2) return state;
+			return {
+				...state,
+				waypoints: state.waypoints.toReversed(),
+				segments: reverseSegments(state.segments),
+			};
 		case 'CLEAR':
 			return { ...state, waypoints: [], segments: [], isRouting: false };
 		default:
@@ -270,26 +296,30 @@ function createWaypointIcon(type: 'start' | 'end' | 'via') {
 // ---------------------------------------------------------------------------
 
 /**
- * Adds a custom Leaflet toolbar with Undo / Redo / Clear buttons to the map.
+ * Adds a custom Leaflet toolbar with Undo / Redo / Reverse / Clear buttons to the map.
  * Uses stable refs for callbacks so the control is only created once.
  */
 function RoutePlannerControls({
 	onUndo,
 	onRedo,
+	onReverse,
 	onClear,
 }: {
 	onUndo: () => void;
 	onRedo: () => void;
+	onReverse: () => void;
 	onClear: () => void;
 }) {
 	const map = useMap();
 	const onUndoRef = useRef(onUndo);
 	const onRedoRef = useRef(onRedo);
+	const onReverseRef = useRef(onReverse);
 	const onClearRef = useRef(onClear);
 	// Keep refs fresh after every render so the Leaflet control never holds stale callbacks.
 	useEffect(() => {
 		onUndoRef.current = onUndo;
 		onRedoRef.current = onRedo;
+		onReverseRef.current = onReverse;
 		onClearRef.current = onClear;
 	});
 
@@ -320,6 +350,18 @@ function RoutePlannerControls({
 					L.DomEvent.stopPropagation(e);
 					L.DomEvent.preventDefault(e);
 					onRedoRef.current();
+				});
+
+				const reverseBtn = L.DomUtil.create('a', '', container);
+				reverseBtn.title = 'Reverse route';
+				reverseBtn.href = '#';
+				reverseBtn.setAttribute('role', 'button');
+				reverseBtn.setAttribute('aria-label', 'Reverse route');
+				reverseBtn.innerHTML = '&#8645;'; // ⇅
+				L.DomEvent.on(reverseBtn, 'click', (e) => {
+					L.DomEvent.stopPropagation(e);
+					L.DomEvent.preventDefault(e);
+					onReverseRef.current();
 				});
 
 				const clearBtn = L.DomUtil.create('a', '', container);
@@ -760,6 +802,15 @@ export default function RoutePlanner({
 	const handleUndo = () => dispatch({ type: 'UNDO' });
 	const handleRedo = () => dispatch({ type: 'REDO' });
 
+	const handleReverse = () => {
+		const { waypoints, isRouting } = stateRef.current;
+		if (isRouting || waypoints.length < 2) return;
+		dispatch({ type: 'REVERSE' });
+		// The route stays on the same roads, rather than being routed again,
+		// so that an imported or hand-shaped route keeps its shape.
+		onNoticeRef.current?.('Route reversed on the same roads. Check it for one-way streets before riding outdoors.');
+	};
+
 	const handleClear = () => {
 		dispatch({ type: 'CLEAR' });
 		eleCacheRef.current.clear();
@@ -964,7 +1015,12 @@ export default function RoutePlanner({
 	return (
 		<>
 			<MapCursorCrosshair />
-			<RoutePlannerControls onUndo={handleUndo} onRedo={handleRedo} onClear={handleClear} />
+			<RoutePlannerControls
+				onUndo={handleUndo}
+				onRedo={handleRedo}
+				onReverse={handleReverse}
+				onClear={handleClear}
+			/>
 			<RoutingStatus
 				isRouting={state.isRouting}
 				label={planningRoundTrip ? 'Finding a round trip' : 'Finding route'}
