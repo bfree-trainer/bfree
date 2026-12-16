@@ -8,18 +8,15 @@ import IconClear from '@mui/icons-material/LayersClearOutlined';
 import IconMap from '@mui/icons-material/MapOutlined';
 import IconMyLocation from '@mui/icons-material/MyLocation';
 import IconRoute from '@mui/icons-material/Route';
+import IconHeatmap from '@mui/icons-material/Whatshot';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 import Divider from '@mui/material/Divider';
-import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
-import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
-import Select from '@mui/material/Select';
 import Snackbar from '@mui/material/Snackbar';
-import Switch from '@mui/material/Switch';
 import type { Theme } from '@mui/material/styles';
 import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
@@ -34,7 +31,7 @@ import haversine from 'lib/haversine';
 import type { PersistedCourse } from 'lib/orm';
 import { courseRepository, rideRepository } from 'lib/orm';
 import { rideTracks } from 'lib/ride_tracks';
-import { DEFAULT_MAX_GRADE_PCT, type HillPreference, MAX_GRADE_CHOICES_PCT } from 'lib/routing';
+import { ANY_GRADE_PCT, DEFAULT_MAX_GRADE_PCT, type HillPreference, MAX_GRADE_CHOICES_PCT } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
 import { smartDistanceUnitFormat } from 'lib/units';
 import { parseXmlFile } from 'lib/xml_parser';
@@ -48,6 +45,7 @@ import type { MapMarkerArg } from './map/Marker';
 import type { OpenStreetMapArg } from './map/OpenStreetMap';
 import type { RideHeatmapLayerArgs } from './map/RideHeatmapLayer';
 import type { RoutePlannerArg } from './map/RoutePlanner';
+import RouteOptions, { type RoutingMode } from './RouteOptions';
 
 const DynamicMap = dynamic<OpenStreetMapArg>(() => import('./map/OpenStreetMap'), {
 	ssr: false,
@@ -236,10 +234,10 @@ export default function RoutePlannerPanel({
 	const [editMode, setEditMode] = useState(false);
 	/** Increment to force-remount the RoutePlanner (e.g. on "Clear Map"). */
 	const [routePlannerKey, setRoutePlannerKey] = useState(0);
-	const [routingMode, setRoutingMode] = useState<'roads' | 'popular'>('roads');
+	const [routingMode, setRoutingMode] = useState<RoutingMode>('roads');
 	const [avoidUnpaved, setAvoidUnpaved] = useState(false);
 	const [hills, setHills] = useState<HillPreference>('neutral');
-	/** Steepest grade when seeking climbs, in percent. */
+	/** Steepest grade when seeking climbs, in percent, or ANY_GRADE_PCT. */
 	const [maxGradePct, setMaxGradePct] = useState<number>(DEFAULT_MAX_GRADE_PCT.seek);
 	const [showHeatmap, setShowHeatmap] = useState(false);
 	// Remember the surface preference between visits.  Read after mount so
@@ -250,7 +248,7 @@ export default function RoutePlannerPanel({
 			const storedHills = localStorage.getItem(HILLS_KEY) as HillPreference | null;
 			if (storedHills && HILL_PREFERENCES.includes(storedHills)) setHills(storedHills);
 			const storedGrade = Number(localStorage.getItem(MAX_GRADE_KEY));
-			if (MAX_GRADE_CHOICES_PCT.some((pct) => pct === storedGrade)) setMaxGradePct(storedGrade);
+			if ([...MAX_GRADE_CHOICES_PCT, ANY_GRADE_PCT].includes(storedGrade)) setMaxGradePct(storedGrade);
 			setShowHeatmap(localStorage.getItem(SHOW_HEATMAP_KEY) === '1');
 		} catch {
 			// Storage unavailable (e.g. private mode): keep the default.
@@ -304,7 +302,8 @@ export default function RoutePlannerPanel({
 	const [snack, setSnack] = useState<{ text: string; severity: 'error' | 'info' } | null>(null);
 	const showError = useCallback((text: string) => setSnack({ text, severity: 'error' }), []);
 	const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-	const isNarrow = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
+	/** Too little room beside the sidebar for labels on every tool. */
+	const isCompact = useMediaQuery((theme: Theme) => theme.breakpoints.down('lg'));
 	const [unitDistance] = useGlobalState('unitDistance');
 
 	const handleShowMarker = useCallback((en: boolean) => setShowMarker(en), []);
@@ -534,7 +533,8 @@ export default function RoutePlannerPanel({
 						sx={{
 							display: 'flex',
 							alignItems: 'center',
-							flexWrap: 'wrap',
+							// One row, except on phones: the options button shrinks to fit.
+							flexWrap: { xs: 'wrap', sm: 'nowrap' },
 							gap: 1,
 							px: { xs: 1, sm: 2 },
 							py: 1,
@@ -549,101 +549,54 @@ export default function RoutePlannerPanel({
 							value={editMode ? 'plan' : 'view'}
 							onChange={(_e, v: 'plan' | 'view' | null) => v && setEditMode(v === 'plan')}
 							aria-label="Map mode"
+							sx={{ flex: 'none', whiteSpace: 'nowrap' }}
 						>
 							<ToggleButton value="view" sx={{ px: 1.5, gap: 0.75, textTransform: 'none' }}>
-								<IconMap fontSize="small" /> View
+								{!isCompact && <IconMap fontSize="small" />} View
 							</ToggleButton>
 							<ToggleButton value="plan" sx={{ px: 1.5, gap: 0.75, textTransform: 'none' }}>
-								<IconRoute fontSize="small" /> Plan route
+								{!isCompact && <IconRoute fontSize="small" />} Plan route
 							</ToggleButton>
 						</ToggleButtonGroup>
 						{editMode && (
-							<Select
-								size="small"
-								value={routingMode}
-								onChange={(e) => setRoutingMode(e.target.value as 'roads' | 'popular')}
-								inputProps={{ 'aria-label': 'Routing mode' }}
-								sx={{
-									minWidth: 190,
-									order: { xs: 10, sm: 0 },
-									flex: { xs: 1, sm: 'none' },
-									'& .MuiSelect-select': { py: '6.5px' },
-								}}
-							>
-								<MenuItem value="roads">Follow roads</MenuItem>
-								<MenuItem value="popular">Prefer my usual roads</MenuItem>
-							</Select>
-						)}
-						{editMode && (
-							<Select
-								size="small"
-								value={hills}
-								onChange={(e) => handleHillsChange(e.target.value as HillPreference)}
-								inputProps={{ 'aria-label': 'Hills' }}
-								sx={{
-									minWidth: 150,
-									order: { xs: 10, sm: 0 },
-									flex: { xs: 1, sm: 'none' },
-									'& .MuiSelect-select': { py: '6.5px' },
-								}}
-							>
-								<MenuItem value="neutral">Any hills</MenuItem>
-								<MenuItem value="avoid">Avoid hills</MenuItem>
-								<MenuItem value="seek">Seek climbs</MenuItem>
-							</Select>
-						)}
-						{editMode && hills === 'seek' && (
-							<Select
-								size="small"
-								value={maxGradePct}
-								onChange={(e) => handleMaxGradeChange(Number(e.target.value))}
-								inputProps={{ 'aria-label': 'Steepest climb' }}
-								sx={{
-									minWidth: 120,
-									order: { xs: 10, sm: 0 },
-									flex: { xs: 1, sm: 'none' },
-									'& .MuiSelect-select': { py: '6.5px' },
-								}}
-							>
-								{MAX_GRADE_CHOICES_PCT.map((pct) => (
-									<MenuItem key={pct} value={pct}>
-										Up to {pct}%
-									</MenuItem>
-								))}
-							</Select>
-						)}
-						{editMode && (
-							<FormControlLabel
-								control={
-									<Switch
-										size="small"
-										checked={avoidUnpaved}
-										onChange={(e) => handleAvoidUnpavedChange(e.target.checked)}
-									/>
-								}
-								label="Avoid gravel"
-								slotProps={{ typography: { variant: 'body2' } }}
-								sx={{ ml: 0, mr: 0, order: { xs: 11, sm: 0 }, whiteSpace: 'nowrap' }}
+							<RouteOptions
+								routingMode={routingMode}
+								onRoutingModeChange={setRoutingMode}
+								hills={hills}
+								onHillsChange={handleHillsChange}
+								maxGradePct={maxGradePct}
+								onMaxGradeChange={handleMaxGradeChange}
+								avoidUnpaved={avoidUnpaved}
+								onAvoidUnpavedChange={handleAvoidUnpavedChange}
+								// On phones the button gets a row of its own; elsewhere it
+								// takes what the other tools leave, up to a set width.
+								sx={{ order: { xs: 10, sm: 0 }, flex: { xs: '1 0 100%', sm: '0 1 240px' } }}
 							/>
 						)}
-						<FormControlLabel
-							control={
-								<Switch
-									size="small"
-									checked={showHeatmap}
-									onChange={(e) => handleShowHeatmapChange(e.target.checked)}
-								/>
-							}
-							label="My rides"
-							slotProps={{ typography: { variant: 'body2' } }}
-							sx={{ ml: 0, mr: 0, order: { xs: 12, sm: 0 }, whiteSpace: 'nowrap' }}
-						/>
 						<Box sx={{ flex: 1 }} />
-						<ImportCourse newCourse={newCourse} compact={isNarrow} />
+						<Tooltip title={showHeatmap ? 'Hide my rides' : 'Show where I\u2019ve ridden'}>
+							<ToggleButton
+								value="my-rides"
+								size="small"
+								color="primary"
+								selected={showHeatmap}
+								onChange={() => handleShowHeatmapChange(!showHeatmap)}
+								aria-label="My rides"
+								sx={{ flex: 'none', gap: 0.75, textTransform: 'none', whiteSpace: 'nowrap' }}
+							>
+								<IconHeatmap fontSize="small" />
+								{!isCompact && 'My rides'}
+							</ToggleButton>
+						</Tooltip>
+						<ImportCourse newCourse={newCourse} compact={isCompact} />
 						<MyLocationButton map={map} setPosition={setHomeCoord} onError={showError} />
 						<Tooltip title="Clear map">
 							<span>
-								<IconButton aria-label="Clear map" onClick={handleClearMap} disabled={!course}>
+								<IconButton
+									aria-label="Clear map"
+									onClick={handleClearMap}
+									disabled={!editMode || !course}
+								>
 									<IconClear />
 								</IconButton>
 							</span>
