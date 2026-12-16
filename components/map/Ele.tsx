@@ -5,13 +5,14 @@
 import Box from '@mui/material/Box';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
+import type { Climb } from 'lib/climbs';
 import { useGlobalState } from 'lib/global';
 import type { CourseData } from 'lib/gpx_parser';
 import haversine from 'lib/haversine';
-import { chartColors, metricColors } from 'lib/tokens';
+import { chartColors, climbColors, metricColors } from 'lib/tokens';
 import { smartDistanceUnitFormat } from 'lib/units';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, CartesianGrid, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 type ChartPoint = {
 	distance: number;
@@ -66,11 +67,14 @@ function CustomTooltip({
 
 export default function Ele({
 	course,
+	climbs = [],
 	showMarker,
 	moveMarker,
 	height = 256,
 }: {
 	course?: CourseData;
+	/** Climbs to shade on the profile. */
+	climbs?: readonly Climb[];
 	showMarker(en: boolean): void;
 	moveMarker(pos: [number, number]): void;
 	/** Chart height (CSS length or px). */
@@ -156,6 +160,28 @@ export default function Ele({
 						tickLine={false}
 						axisLine={false}
 					/>
+					{climbs.map((climb) => {
+						const color = climbColors[climb.category ?? 'none'];
+						return (
+							<ReferenceArea
+								key={climb.startM}
+								x1={climb.startM}
+								x2={climb.endM}
+								fill={color}
+								fillOpacity={0.18}
+								ifOverflow="hidden"
+								label={
+									climb.category && {
+										value: climb.category,
+										position: 'insideTop',
+										fill: color,
+										fontSize: 11,
+										fontWeight: 700,
+									}
+								}
+							/>
+						);
+					})}
 					<Tooltip content={<CustomTooltip onHover={handleTooltipHover} formatDistance={formatDistance} />} />
 					<defs>
 						<linearGradient id="elevationGradient" x1="0" y1="0" x2="0" y2="1">

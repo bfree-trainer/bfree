@@ -50,6 +50,20 @@ export const chartColors = {
 } as const;
 
 /**
+ * Climb categories on the elevation profile, harder is darker and redder.
+ * All carry white text at WCAG AA contrast; the category is always written
+ * out too, never shown by colour alone.
+ */
+export const climbColors = {
+	HC: '#6d0019',
+	'1': '#c62828',
+	'2': '#bf360c',
+	'3': '#8d6100',
+	'4': '#2e7d32',
+	none: '#616161',
+} as const;
+
+/**
  * Darker companions to metricColors for icons and small text on white,
  * where the pastel metric colours are too light to read (WCAG AA).
  */
