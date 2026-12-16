@@ -5,6 +5,7 @@
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import L from 'leaflet';
+import { AppUpdatedError } from 'lib/app_update';
 import type { Coord, CourseData, RoadSurface } from 'lib/gpx_parser';
 import { rideRepository } from 'lib/orm';
 import { extractAllGpsPoints, getPopularityWaypoints } from 'lib/popularity_routing';
@@ -508,6 +509,17 @@ export default function RoutePlanner({
 		onRoutingErrorRef.current?.(`${reason.replace(/\.?$/, '.')} ${outcome[0].toUpperCase()}${outcome.slice(1)}.`);
 	};
 
+	/**
+	 * Drop an edit that can't be routed until the page is reloaded, leaving the
+	 * route as it was.  The user is told by whoever listens to `onAppUpdated`.
+	 * Returns false for other errors.
+	 */
+	const abandonEdit = (err: unknown): boolean => {
+		if (!(err instanceof AppUpdatedError)) return false;
+		dispatch({ type: 'SET_ROUTING', value: false });
+		return true;
+	};
+
 	// Keep a stable ref to state for async drag/click handlers.
 	const stateRef = useRef(state);
 	useEffect(() => {
@@ -757,6 +769,7 @@ export default function RoutePlanner({
 			);
 			newSegment = routeCoords.slice(1);
 		} catch (err) {
+			if (abandonEdit(err)) return;
 			reportRoutingError(err, 'drew a straight line instead');
 			newSegment = [{ lat: waypoints[index + 1].lat, lon: waypoints[index + 1].lon }];
 		}
@@ -769,6 +782,7 @@ export default function RoutePlanner({
 		try {
 			return (await routeSegment(from, to, approach)).slice(1);
 		} catch (err) {
+			if (err instanceof AppUpdatedError) throw err;
 			reportRoutingError(err, 'drew a straight line instead');
 			return [to];
 		}
@@ -791,8 +805,17 @@ export default function RoutePlanner({
 	const handleMoveWaypoint = async (index: number, newWp: Coord) => {
 		const { waypoints, segments, isRouting } = stateRef.current;
 		if (isRouting) return;
-		const legs = await routeBothSides(segments.slice(0, index), waypoints[index - 1], newWp, waypoints[index + 1]);
-		dispatch({ type: 'MOVE_WAYPOINT', index, waypoint: newWp, ...legs });
+		try {
+			const legs = await routeBothSides(
+				segments.slice(0, index),
+				waypoints[index - 1],
+				newWp,
+				waypoints[index + 1]
+			);
+			dispatch({ type: 'MOVE_WAYPOINT', index, waypoint: newWp, ...legs });
+		} catch (err) {
+			if (!abandonEdit(err)) throw err;
+		}
 	};
 
 	/** Add a waypoint pulled out of the route, and route the legs on both sides of it. */
@@ -800,13 +823,17 @@ export default function RoutePlanner({
 		const { waypoints, segments, isRouting } = stateRef.current;
 		if (isRouting) return;
 		setPendingPoint(newWp);
-		const { prevSegment, nextSegment } = await routeBothSides(
-			segments.slice(0, index),
-			waypoints[index - 1],
-			newWp,
-			waypoints[index]
-		);
-		dispatch({ type: 'INSERT_WAYPOINT', index, waypoint: newWp, prevSegment, nextSegment });
+		try {
+			const { prevSegment, nextSegment } = await routeBothSides(
+				segments.slice(0, index),
+				waypoints[index - 1],
+				newWp,
+				waypoints[index]
+			);
+			dispatch({ type: 'INSERT_WAYPOINT', index, waypoint: newWp, prevSegment, nextSegment });
+		} catch (err) {
+			if (!abandonEdit(err)) throw err;
+		}
 	};
 
 	/** Add a waypoint on the route itself, which stays as it is. */
@@ -860,6 +887,7 @@ export default function RoutePlanner({
 				// Drop the first coordinate (it equals prevWp) to avoid duplication.
 				dispatch({ type: 'ADD_POINT', waypoint: newWp, segment: routeCoords.slice(1) });
 			} catch (err) {
+				if (abandonEdit(err)) return;
 				reportRoutingError(err, 'drew a straight line instead');
 				dispatch({ type: 'ADD_POINT', waypoint: newWp, segment: [newWp] });
 			}

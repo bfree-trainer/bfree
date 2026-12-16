@@ -86,17 +86,23 @@ class IndexedDbRideRepository implements RideRepository {
 			// SSR or environments without IndexedDB – stay empty.
 			return Promise.resolve();
 		}
-		return this.openDb()
+		return this.openDb(DB_VERSION)
 			.then((db) => {
 				this.db = db;
+				// A page running a newer version wants to upgrade the database:
+				// let go of it, or that page would wait until this one is closed.
+				db.onversionchange = () => {
+					db.close();
+					this.db = null;
+				};
 				return this.migrateFromLocalStorage();
 			})
 			.then(() => this.loadCache());
 	}
 
-	private openDb(): Promise<IDBDatabase> {
+	private openDb(version?: number): Promise<IDBDatabase> {
 		return new Promise((resolve, reject) => {
-			const req = indexedDB.open(DB_NAME, DB_VERSION);
+			const req = indexedDB.open(DB_NAME, version);
 			req.onupgradeneeded = (e) => {
 				const db = (e.target as IDBOpenDBRequest).result;
 				if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -104,6 +110,7 @@ class IndexedDbRideRepository implements RideRepository {
 				}
 			};
 			req.onsuccess = (e) => resolve((e.target as IDBOpenDBRequest).result);
+			req.onblocked = () => console.warn('Waiting for another Bfree tab to let go of the ride database.');
 			req.onerror = (e) => reject((e.target as IDBOpenDBRequest).error);
 		});
 	}
@@ -154,6 +161,30 @@ class IndexedDbRideRepository implements RideRepository {
 		});
 	}
 
+	/** Change the stored rides in the background. */
+	private write(what: string, change: (store: IDBObjectStore) => void): void {
+		const run = (db: IDBDatabase) => {
+			const tx = db.transaction(STORE_NAME, 'readwrite');
+			tx.onerror = () => console.error(`IndexedDB ${what} failed:`, tx.error);
+			change(tx.objectStore(STORE_NAME));
+		};
+		if (this.db) {
+			run(this.db);
+			return;
+		}
+		if (typeof indexedDB === 'undefined') return;
+		// Either still opening, or let go for an upgrade.  A ride must not be
+		// lost in the latter case, so open whatever version there is now.
+		this.ready
+			.then(async () => {
+				if (this.db) return run(this.db);
+				const db = await this.openDb();
+				run(db);
+				db.close(); // once the transaction is done
+			})
+			.catch((err) => console.error(`IndexedDB ${what} failed:`, err));
+	}
+
 	private jsonToEntry(key: string, json: string): RideEntry {
 		const logger = createActivityLog('trainerFreeRide');
 		logger.importJson(json);
@@ -187,11 +218,7 @@ class IndexedDbRideRepository implements RideRepository {
 		const json = logger.json();
 		this.cache.set(key, json);
 
-		if (this.db) {
-			const tx = this.db.transaction(STORE_NAME, 'readwrite');
-			tx.onerror = () => console.error('IndexedDB save failed:', tx.error);
-			tx.objectStore(STORE_NAME).put(json, key);
-		}
+		this.write('save', (store) => store.put(json, key));
 	}
 
 	saveNew(logger: ActivityLogger): void {
@@ -206,11 +233,7 @@ class IndexedDbRideRepository implements RideRepository {
 		const json = logger.json();
 		this.cache.set(key, json);
 
-		if (this.db) {
-			const tx = this.db.transaction(STORE_NAME, 'readwrite');
-			tx.onerror = () => console.error('IndexedDB saveNew failed:', tx.error);
-			tx.objectStore(STORE_NAME).put(json, key);
-		}
+		this.write('saveNew', (store) => store.put(json, key));
 	}
 
 	delete(id: string): void {
@@ -220,11 +243,7 @@ class IndexedDbRideRepository implements RideRepository {
 
 		this.cache.delete(id);
 
-		if (this.db) {
-			const tx = this.db.transaction(STORE_NAME, 'readwrite');
-			tx.onerror = () => console.error('IndexedDB delete failed:', tx.error);
-			tx.objectStore(STORE_NAME).delete(id);
-		}
+		this.write('delete', (store) => store.delete(id));
 	}
 }
 

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { AppUpdatedError, checkAppUpdated } from '../app_update';
 import type { Coord, RoadSurface } from '../gpx_parser';
 import haversine from '../haversine';
 import type { ProfilePoint } from './graph';
@@ -17,12 +18,18 @@ let worker: Worker | null = null;
 let nextId = 1;
 const pending = new Map<number, { resolve: (r: WorkerResponse) => void; reject: (e: Error) => void }>();
 
-/** Stop the worker, failing everything in flight; the next call starts a fresh one. */
-function stopWorker(reason: string) {
-	for (const p of pending.values()) p.reject(new Error(reason));
+/**
+ * Stop the worker; the next call starts a fresh one.  Returns a function
+ * that fails everything that was in flight.
+ */
+function stopWorker(): (err: Error) => void {
+	const inFlight = [...pending.values()];
 	pending.clear();
 	worker?.terminate();
 	worker = null;
+	return (err) => {
+		for (const p of inFlight) p.reject(err);
+	};
 }
 
 /**
@@ -31,14 +38,16 @@ function stopWorker(reason: string) {
  */
 export async function clearRoutingData(): Promise<void> {
 	// First, or it could store another download after the cache is emptied.
-	stopWorker('The map data was cleared.');
+	stopWorker()(new Error('The map data was cleared.'));
 	await cacheClear();
 }
 
 function getWorker(): Worker {
 	if (!worker) {
 		worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+		let hasRun = false;
 		worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
+			hasRun = true;
 			const msg = ev.data;
 			const p = pending.get(msg.id);
 			if (!p) return;
@@ -46,8 +55,12 @@ function getWorker(): Worker {
 			if ('error' in msg) p.reject(new Error(msg.error));
 			else p.resolve(msg);
 		};
-		worker.onerror = (ev) => {
-			stopWorker(`Routing worker failed: ${ev.message}`);
+		worker.onerror = async (ev) => {
+			const fail = stopWorker();
+			// The worker's files are only loaded when it's first needed, so a
+			// page opened before an update may find them gone.
+			const updated = !hasRun && (await checkAppUpdated());
+			fail(updated ? new AppUpdatedError() : new Error(`Routing worker failed: ${ev.message}`));
 		};
 	}
 	return worker;
