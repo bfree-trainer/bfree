@@ -46,6 +46,12 @@ const MAX_LEG_M = 150_000;
  * obstacle such as a bay, so ask for a waypoint instead.
  */
 const MAX_NEW_TILES_PER_LEG = 600;
+/**
+ * Lower cap when avoiding hills: in mountains that search keeps exploring
+ * for a flat way round that doesn't exist, so give up on it sooner and use
+ * the default hill setting (see `handle`).
+ */
+const MAX_NEW_TILES_AVOIDING_HILLS = 250;
 /** Half-width of the strip along the straight line that is loaded up front. */
 const PRELOAD_PADDING_M = 500;
 
@@ -132,16 +138,17 @@ async function routeLeg(from: Coord, to: Coord, options: RouteOptions): Promise<
 		throw new Error(`Points are ${Math.round(d / 1000)} km apart; add waypoints in between.`);
 	}
 
+	const maxNewTiles = options.hills === 'avoid' ? MAX_NEW_TILES_AVOIDING_HILLS : MAX_NEW_TILES_PER_LEG;
 	let newTiles = 0;
 	const tooMuchData = () =>
 		new TooMuchDataError(
-			`Couldn't find a route within ${MAX_NEW_TILES_PER_LEG} map tiles of this ${Math.round(d / 1000)} km leg; add a waypoint in between.`
+			`Couldn't find a route within ${maxNewTiles} map tiles of this ${Math.round(d / 1000)} km leg; add a waypoint in between.`
 		);
 	const load = async (keys: string[]) => {
 		const missing = keys.filter((k) => !loaded.has(k));
 		if (missing.length === 0) return;
 		newTiles += missing.length;
-		if (newTiles > MAX_NEW_TILES_PER_LEG) throw tooMuchData();
+		if (newTiles > maxNewTiles) throw tooMuchData();
 		await ensureTiles(missing);
 	};
 
@@ -151,7 +158,7 @@ async function routeLeg(from: Coord, to: Coord, options: RouteOptions): Promise<
 	// Waypoints snap to the nearest road within 1 km, so load that far around them.
 	const ends = [...source.corridorTiles(from, from, 1000), ...source.corridorTiles(to, to, 1000)];
 	const strip = source.corridorTiles(from, to, PRELOAD_PADDING_M);
-	await load(strip.length <= MAX_NEW_TILES_PER_LEG / 2 ? [...new Set([...strip, ...ends])] : [...new Set(ends)]);
+	await load(strip.length <= maxNewTiles / 2 ? [...new Set([...strip, ...ends])] : [...new Set(ends)]);
 
 	for (const [p, which] of [
 		[from, 'start'],

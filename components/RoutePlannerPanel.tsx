@@ -34,7 +34,7 @@ import haversine from 'lib/haversine';
 import type { PersistedCourse } from 'lib/orm';
 import { courseRepository, rideRepository } from 'lib/orm';
 import { rideTracks } from 'lib/ride_tracks';
-import type { HillPreference } from 'lib/routing';
+import { DEFAULT_MAX_GRADE_PCT, type HillPreference, MAX_GRADE_CHOICES_PCT } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
 import { smartDistanceUnitFormat } from 'lib/units';
 import { parseXmlFile } from 'lib/xml_parser';
@@ -67,6 +67,7 @@ const DynamicHeatmapLayer = dynamic<RideHeatmapLayerArgs>(() => import('./map/Ri
 const DEFAULT_COURSE_NAME = 'Untitled';
 const AVOID_UNPAVED_KEY = 'bfree.routing.avoidUnpaved';
 const HILLS_KEY = 'bfree.routing.hills';
+const MAX_GRADE_KEY = 'bfree.routing.maxGrade';
 const HILL_PREFERENCES: readonly HillPreference[] = ['neutral', 'avoid', 'seek'];
 const SHOW_HEATMAP_KEY = 'bfree.planner.showHeatmap';
 
@@ -238,6 +239,8 @@ export default function RoutePlannerPanel({
 	const [routingMode, setRoutingMode] = useState<'roads' | 'popular'>('roads');
 	const [avoidUnpaved, setAvoidUnpaved] = useState(false);
 	const [hills, setHills] = useState<HillPreference>('neutral');
+	/** Steepest grade when seeking climbs, in percent. */
+	const [maxGradePct, setMaxGradePct] = useState<number>(DEFAULT_MAX_GRADE_PCT.seek);
 	const [showHeatmap, setShowHeatmap] = useState(false);
 	// Remember the surface preference between visits.  Read after mount so
 	// the server-rendered markup matches the first client render.
@@ -246,6 +249,8 @@ export default function RoutePlannerPanel({
 			setAvoidUnpaved(localStorage.getItem(AVOID_UNPAVED_KEY) === '1');
 			const storedHills = localStorage.getItem(HILLS_KEY) as HillPreference | null;
 			if (storedHills && HILL_PREFERENCES.includes(storedHills)) setHills(storedHills);
+			const storedGrade = Number(localStorage.getItem(MAX_GRADE_KEY));
+			if (MAX_GRADE_CHOICES_PCT.some((pct) => pct === storedGrade)) setMaxGradePct(storedGrade);
 			setShowHeatmap(localStorage.getItem(SHOW_HEATMAP_KEY) === '1');
 		} catch {
 			// Storage unavailable (e.g. private mode): keep the default.
@@ -255,6 +260,14 @@ export default function RoutePlannerPanel({
 		setAvoidUnpaved(value);
 		try {
 			localStorage.setItem(AVOID_UNPAVED_KEY, value ? '1' : '0');
+		} catch {
+			// Not persisted; the choice still applies to this session.
+		}
+	};
+	const handleMaxGradeChange = (value: number) => {
+		setMaxGradePct(value);
+		try {
+			localStorage.setItem(MAX_GRADE_KEY, String(value));
 		} catch {
 			// Not persisted; the choice still applies to this session.
 		}
@@ -579,6 +592,26 @@ export default function RoutePlannerPanel({
 								<MenuItem value="seek">Seek climbs</MenuItem>
 							</Select>
 						)}
+						{editMode && hills === 'seek' && (
+							<Select
+								size="small"
+								value={maxGradePct}
+								onChange={(e) => handleMaxGradeChange(Number(e.target.value))}
+								inputProps={{ 'aria-label': 'Steepest climb' }}
+								sx={{
+									minWidth: 120,
+									order: { xs: 10, sm: 0 },
+									flex: { xs: 1, sm: 'none' },
+									'& .MuiSelect-select': { py: '6.5px' },
+								}}
+							>
+								{MAX_GRADE_CHOICES_PCT.map((pct) => (
+									<MenuItem key={pct} value={pct}>
+										Up to {pct}%
+									</MenuItem>
+								))}
+							</Select>
+						)}
 						{editMode && (
 							<FormControlLabel
 								control={
@@ -653,6 +686,7 @@ export default function RoutePlannerPanel({
 									popularityRouting={routingMode === 'popular'}
 									avoidUnpaved={avoidUnpaved}
 									hills={hills}
+									maxGradePct={hills === 'seek' ? maxGradePct : undefined}
 									onRoutingError={showError}
 								/>
 							) : null}
