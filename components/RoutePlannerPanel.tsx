@@ -28,6 +28,7 @@ import type L from 'leaflet';
 import { onAppUpdated } from 'lib/app_update';
 import { findClimbs } from 'lib/climbs';
 import { elevationGainM } from 'lib/elevation_gain';
+import type { Place } from 'lib/geocode';
 import { useGlobalState } from 'lib/global';
 import { type CourseData, courseDistanceM, getMapBounds, gpxDocument2obj } from 'lib/gpx_parser';
 import type { PersistedCourse } from 'lib/orm';
@@ -48,8 +49,10 @@ import type { MapCourseArg as CourseArg } from './map/Course';
 import type { EleArg } from './map/Ele';
 import type { MapMarkerArg } from './map/Marker';
 import type { OpenStreetMapArg } from './map/OpenStreetMap';
+import type { PlacePinArg } from './map/PlacePin';
 import type { RideHeatmapLayerArgs } from './map/RideHeatmapLayer';
 import type { RoutePlannerArg } from './map/RoutePlanner';
+import PlaceSearch from './PlaceSearch';
 import RoundTripButton from './RoundTripButton';
 import RouteOptions, { type RoutingMode } from './RouteOptions';
 import SurfaceBar from './SurfaceBar';
@@ -67,6 +70,7 @@ const DynamicRoutePlanner = dynamic<RoutePlannerArg>(() => import('./map/RoutePl
 	ssr: false,
 });
 const DynamicEle = dynamic<EleArg>(() => import('./map/Ele'), { ssr: false });
+const DynamicPlacePin = dynamic<PlacePinArg>(() => import('./map/PlacePin'), { ssr: false });
 const DynamicHeatmapLayer = dynamic<RideHeatmapLayerArgs>(() => import('./map/RideHeatmapLayer'), { ssr: false });
 
 const DEFAULT_COURSE_NAME = 'Untitled';
@@ -205,6 +209,8 @@ export default function RoutePlannerPanel({
 	/** Steepest grade when seeking climbs, in percent, or ANY_GRADE_PCT. */
 	const [maxGradePct, setMaxGradePct] = useState<number>(DEFAULT_MAX_GRADE_PCT.seek);
 	const [showHeatmap, setShowHeatmap] = useState(false);
+	/** The place last searched for, marked on the map. */
+	const [place, setPlace] = useState<Place | null>(null);
 	const [roundTripRequest, setRoundTripRequest] = useState<RoundTripTarget | null>(null);
 	// Remember the surface preference between visits.  Read after mount so
 	// the server-rendered markup matches the first client render.
@@ -637,7 +643,9 @@ export default function RoutePlannerPanel({
 								/>
 							) : null}
 							{course && !editMode ? <DynamicCourse course={course} /> : null}
+							{place ? <DynamicPlacePin place={place} animate={!prefersReducedMotion} /> : null}
 						</DynamicMap>
+						<PlaceSearch map={map} onSelect={setPlace} />
 						{editMode && (
 							<Paper
 								elevation={2}
