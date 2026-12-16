@@ -33,6 +33,7 @@ import type { PersistedCourse } from 'lib/orm';
 import { courseRepository, rideRepository } from 'lib/orm';
 import { rideTracks } from 'lib/ride_tracks';
 import { ANY_GRADE_PCT, DEFAULT_MAX_GRADE_PCT, type HillPreference, MAX_GRADE_CHOICES_PCT } from 'lib/routing';
+import { surfaceLengths } from 'lib/surfaces';
 import { routeColors } from 'lib/tokens';
 import { smartDistanceUnitFormat } from 'lib/units';
 import { parseXmlFile } from 'lib/xml_parser';
@@ -48,6 +49,7 @@ import type { OpenStreetMapArg } from './map/OpenStreetMap';
 import type { RideHeatmapLayerArgs } from './map/RideHeatmapLayer';
 import type { RoutePlannerArg } from './map/RoutePlanner';
 import RouteOptions, { type RoutingMode } from './RouteOptions';
+import SurfaceBar from './SurfaceBar';
 
 const DynamicMap = dynamic<OpenStreetMapArg>(() => import('./map/OpenStreetMap'), {
 	ssr: false,
@@ -416,6 +418,7 @@ export default function RoutePlannerPanel({
 		() => (course ? findClimbs(course.tracks.flatMap((t) => t.segments.flatMap((s) => s.trackpoints))) : []),
 		[course]
 	);
+	const surfaces = useMemo(() => (course ? surfaceLengths(course) : null), [course]);
 	const hasTrack = (course?.tracks[0]?.segments[0]?.trackpoints?.length ?? 0) > 1;
 
 	useEffect(() => {
@@ -739,6 +742,16 @@ export default function RoutePlannerPanel({
 							</Typography>
 						)}
 					</Box>
+
+					{hasTrack && surfaces && (
+						<>
+							<Divider />
+							<Box sx={{ p: 2 }}>
+								<SectionLabel>Surface type</SectionLabel>
+								<SurfaceBar lengths={surfaces} />
+							</Box>
+						</>
+					)}
 
 					<Divider />
 					<Box sx={{ p: 2 }}>
