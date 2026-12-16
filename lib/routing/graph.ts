@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { Coord, RoadSurface } from '../gpx_parser';
+import type { SurfaceFit } from './match_surfaces';
 import {
 	AVOID_LINEAR,
 	AVOID_QUADRATIC,
@@ -102,6 +103,15 @@ export type ProfilePoint = Coord & { ele?: number; surface?: RoadSurface };
 /** Terrain height in metres at a point, or NaN if unknown. */
 export type ElevationAt = (lat: number, lon: number) => number;
 
+/** Roads within this distance of a recorded track may be the one it follows. */
+export const MATCH_RADIUS_M = 30;
+/** Typical distance between a recorded track and the road it was recorded on. */
+const GPS_ERROR_M = 6;
+/** Cost of a road at right angles to the track when matching it. */
+const ACROSS_COST = 8;
+/** Cost of taking a track to follow no mapped road at all. */
+const OFF_ROAD_COST = (MATCH_RADIUS_M / GPS_ERROR_M) ** 2 / 2;
+
 /** Grid cell size of the snapping index, degrees (≈ 220 m north-south). */
 const SNAP_CELL = 0.002;
 /** Waypoints farther than this from any routable way are rejected. */
@@ -199,8 +209,8 @@ export class RoutingGraph {
 	private edgeTo: number[] = [];
 	private edgeCost: number[] = [];
 	private edgeSurface: SurfaceClass[] = [];
-	/** Per edge: the surface the map data states, if any. */
-	private edgeMappedSurface: (RoadSurface | undefined)[] = [];
+	/** Per edge: the surface the map data states. */
+	private edgeMappedSurface: RoadSurface[] = [];
 	private edgeLen: number[] = [];
 	/** Per edge: metres climbed riding it (sum of the ups along it). */
 	private edgeClimb: number[] = [];
@@ -217,7 +227,9 @@ export class RoutingGraph {
 	private segFwd: number[] = [];
 	private segBwd: number[] = [];
 	private segBrunnel: number[] = [];
-	private segSurface: (RoadSurface | undefined)[] = [];
+	private segSurface: RoadSurface[] = [];
+	/** Per segment: 1 on footways and the like, less likely to be ridden than the road beside them. */
+	private segDoubtful: number[] = [];
 	private snapGrid = new Map<string, number[]>();
 
 	private seenWays = new Set<number>();
@@ -381,6 +393,7 @@ export class RoutingGraph {
 		this.segBwd.push(bwd);
 		this.segBrunnel.push(brunnel ? 1 : 0);
 		this.segSurface.push(way.mappedSurface);
+		this.segDoubtful.push(way.surface === SurfaceClass.Doubtful ? 1 : 0);
 
 		// Register the segment in every grid cell its bounding box touches.
 		const x0 = Math.floor(Math.min(this.lon[a], this.lon[b]) / SNAP_CELL);
@@ -458,6 +471,40 @@ export class RoutingGraph {
 		if (!best) return null;
 		if (distM(p.lat, p.lon, best.lat, best.lon) > MAX_SNAP_DIST_M) return null;
 		return best;
+	}
+
+	/**
+	 * How well a track passing a point in a direction (east and north, any
+	 * length) fits the roads around it, by surface.  See `matchSurfaces`.
+	 */
+	surfaceFit(p: Coord, east: number, north: number): SurfaceFit {
+		const fit: SurfaceFit = { paved: Infinity, unpaved: Infinity, unknown: OFF_ROAD_COST };
+		const cosLat = Math.cos(p.lat * DEG);
+		const perDeg = EARTH_R * DEG;
+		const padLat = MATCH_RADIUS_M / perDeg;
+		const padLon = padLat / cosLat;
+		const heading = Math.hypot(east, north);
+		for (let x = Math.floor((p.lon - padLon) / SNAP_CELL); x <= Math.floor((p.lon + padLon) / SNAP_CELL); x++) {
+			for (let y = Math.floor((p.lat - padLat) / SNAP_CELL); y <= Math.floor((p.lat + padLat) / SNAP_CELL); y++) {
+				for (const s of this.snapGrid.get(`${x},${y}`) ?? []) {
+					// Metres east and north of p.
+					const ax = (this.lon[this.segA[s]] - p.lon) * cosLat * perDeg;
+					const ay = (this.lat[this.segA[s]] - p.lat) * perDeg;
+					const dx = (this.lon[this.segB[s]] - p.lon) * cosLat * perDeg - ax;
+					const dy = (this.lat[this.segB[s]] - p.lat) * perDeg - ay;
+					const len = Math.hypot(dx, dy);
+					const t = len > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (len * len))) : 0;
+					const d = Math.hypot(ax + t * dx, ay + t * dy);
+					if (d > MATCH_RADIUS_M) continue;
+					// Sine of the angle between the track and the road: 0 along it, 1 across.
+					const across = len > 0 && heading > 0 ? Math.abs(dx * north - dy * east) / (len * heading) : 0;
+					const cost = (d / GPS_ERROR_M) ** 2 / 2 + ACROSS_COST * across ** 2 + this.segDoubtful[s];
+					const surface = this.segSurface[s];
+					if (cost < fit[surface]) fit[surface] = cost;
+				}
+			}
+		}
+		return fit;
 	}
 
 	/** Whether there's a routable road within snapping distance of a point. */

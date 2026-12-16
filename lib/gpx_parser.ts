@@ -9,8 +9,8 @@ export type Coord = {
 	lat: number;
 	lon: number;
 };
-/** What a road is surfaced with, as far as map data tells. */
-export type RoadSurface = 'paved' | 'unpaved';
+/** What a road is surfaced with, as far as map data tells; 'unknown' if it doesn't. */
+export type RoadSurface = 'paved' | 'unpaved' | 'unknown';
 export type Trackpoint = Coord & {
 	ele?: number;
 	time?: Date;
@@ -18,7 +18,7 @@ export type Trackpoint = Coord & {
 	cadence?: number;
 	power?: number;
 	temp?: number; // Air temperature in °C
-	/** Surface of the road from the previous point to this one, if known (planned routes only). */
+	/** Surface of the road from the previous point to this one, if it has been looked up (planned routes). */
 	surface?: RoadSurface;
 };
 export type Segment = {

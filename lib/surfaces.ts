@@ -2,26 +2,56 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { CourseData } from './gpx_parser';
+import type { Coord, CourseData, RoadSurface, Trackpoint } from './gpx_parser';
 import haversine from './haversine';
 
 /** Metres of a course on each kind of surface. */
 export type SurfaceLengths = { paved: number; unpaved: number; unknown: number };
 
+/** Looked up surfaces of stretches between two points, by `stretchKey`. */
+export type SurfaceLookup = ReadonlyMap<string, RoadSurface>;
+
+export function stretchKey(a: Coord, b: Coord): string {
+	return [a.lat, a.lon, b.lat, b.lon].map((v) => v.toFixed(6)).join();
+}
+
 /**
- * How much of a course is on each kind of surface, or null when nothing is
- * known about it, as with imported GPX files.
+ * The parts of a course whose surface is neither stored with it nor looked
+ * up yet, as with imported GPX files.  Each starts at the point before.
  */
-export function surfaceLengths(course: CourseData): SurfaceLengths | null {
+export function stretchesWithoutSurface(course: CourseData, lookup: SurfaceLookup): Trackpoint[][] {
+	const out: Trackpoint[][] = [];
+	for (const { trackpoints } of course.tracks.flatMap((t) => t.segments)) {
+		let run: Trackpoint[] | null = null;
+		for (let i = 1; i < trackpoints.length; i++) {
+			const [a, b] = [trackpoints[i - 1], trackpoints[i]];
+			if (b.surface || lookup.has(stretchKey(a, b))) {
+				run = null;
+			} else if (run) {
+				run.push(b);
+			} else {
+				run = [a, b];
+				out.push(run);
+			}
+		}
+	}
+	return out;
+}
+
+/** How much of a course is on each kind of surface, with `lookup` for what isn't stored with it. */
+export function surfaceLengths(course: CourseData, lookup: SurfaceLookup): SurfaceLengths {
 	const lengths: SurfaceLengths = { paved: 0, unpaved: 0, unknown: 0 };
 	for (const { trackpoints } of course.tracks.flatMap((t) => t.segments)) {
 		for (let i = 1; i < trackpoints.length; i++) {
 			const a = trackpoints[i - 1];
 			const b = trackpoints[i];
-			lengths[b.surface ?? 'unknown'] += haversine([a.lat, a.lon], [b.lat, b.lon]);
+			lengths[b.surface ?? lookup.get(stretchKey(a, b)) ?? 'unknown'] += haversine(
+				[a.lat, a.lon],
+				[b.lat, b.lon]
+			);
 		}
 	}
-	return lengths.paved + lengths.unpaved > 0 ? lengths : null;
+	return lengths;
 }
 
 /** Whole percentages that add up to exactly 100 (largest remainder method). */
