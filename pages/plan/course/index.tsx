@@ -79,7 +79,7 @@ export default function RoadCourse() {
 		<>
 			<MyHead title="Course" />
 			<Box sx={{ pb: '56px' }}>
-				<Title href="/ride/road">Course</Title>
+				<Title href="/plan">Course</Title>
 				<RoutePlannerPanel onCourseChange={handleCourseChange} extraStats={extraStats} statsNote={statsNote} />
 			</Box>
 			<BottomNavi>

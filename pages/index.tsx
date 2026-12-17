@@ -37,17 +37,14 @@ export default function Home() {
 				<p>&nbsp;</p>
 
 				<Grid container direction="row" alignItems="center" spacing={2}>
-					<MenuCard title="Ride" href="/ride">
-						Start riding.
+					<MenuCard title="Ride" href="/ride/trainer">
+						Ride on indoor trainer.
 					</MenuCard>
-					<MenuCard title="Previous Rides" href="/history">
-						Manage and export previous rides.
+					<MenuCard title="Plan" href="/plan">
+						Plan routes, workouts, etc.
 					</MenuCard>
-					<MenuCard title="Progress" href="/progress">
-						Training load, fitness score, and best efforts.
-					</MenuCard>
-					<MenuCard title="Heatmap" href="/heatmap">
-						View a heatmap of all your rides with GPS data.
+					<MenuCard title="History" href="/history">
+						Previous ride logs, stats, and heatmap.
 					</MenuCard>
 					<MenuCard title="Setup" href="/setup">
 						Configure parameters and connect to a trainer and sensors.
