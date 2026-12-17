@@ -6,6 +6,7 @@ import { base64ToString, digestSHA1, stringToBase64 } from '../ab';
 import type { Rider } from '../global';
 import { formatLongDate } from '../locale';
 import generateFTPTest from '../workouts/ftp';
+import generateRPO112Test from '../workouts/rpo_1_12';
 
 export type WorkoutScript = {
 	id: string;
@@ -129,6 +130,11 @@ class LocalStorageWorkoutRepository implements WorkoutRepository {
 	async generateSystemWorkouts(rider: Rider): Promise<void> {
 		const systemWorkouts: Array<[string, string, string]> = [
 			['FTP Test', 'Test your FTP.', generateFTPTest(rider.ftp)],
+			[
+				'RPO 1-12 FTP Test',
+				'Test your FTP with 1 min and 12 min all-out efforts, 20 min apart. Takes about 45 min. Use your gears to adjust the resistance during the efforts. Protocol by GCN Italia and the University of Milan.',
+				generateRPO112Test(),
+			],
 		];
 
 		await Promise.all(systemWorkouts.map((w) => this.saveSystem(...w)));

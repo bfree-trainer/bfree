@@ -119,6 +119,9 @@ export default function WorkoutController({
 						return;
 					}
 
+					if (msg.notes) {
+						getGlobalState('currentActivityLog')?.setNotes(msg.notes);
+					}
 					if (msg.doSplit) {
 						// Laps are in wall-clock time, whereas msg.time is elapsed time.
 						callbacksRef.current.doSplit(Date.now(), msg.doSplit);
