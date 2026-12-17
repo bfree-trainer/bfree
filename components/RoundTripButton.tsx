@@ -3,12 +3,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import IconLoop from '@mui/icons-material/Loop';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Divider from '@mui/material/Divider';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import Popover from '@mui/material/Popover';
+import Radio from '@mui/material/Radio';
+import RadioGroup from '@mui/material/RadioGroup';
 import Slider from '@mui/material/Slider';
 import type { SxProps, Theme } from '@mui/material/styles';
 import TextField from '@mui/material/TextField';
@@ -23,6 +24,14 @@ const MIN_DISTANCE = 5;
 const MAX_DISTANCE = { km: 150, mi: 90 };
 const DEFAULT_DISTANCE = { km: 30, mi: 20 };
 const MAX_CLIMB_M = 5000;
+
+type Choice = WayBack | 'new';
+
+const CHOICES: { value: Choice; label: string }[] = [
+	{ value: 'shortest', label: 'Return by the shortest way' },
+	{ value: 'same', label: 'Return the same way' },
+	{ value: 'new', label: 'Plan a new round trip' },
+];
 
 /**
  * Button for making the route end where it starts: by leading the planned route
@@ -51,23 +60,26 @@ export default function RoundTripButton({
 	const unit = unitDistance === 'mi' ? 'mi' : 'km';
 	const [distance, setDistance] = useState<number | null>(null);
 	const value = distance ?? DEFAULT_DISTANCE[unit];
+	/** What was last picked, or null for whatever suits the route on the map. */
+	const [picked, setPicked] = useState<Choice | null>(null);
+	const choice: Choice = canReturn ? (picked ?? 'shortest') : 'new';
 	const [climb, setClimb] = useState('');
 	const climbM = climb.trim() === '' ? undefined : Number(climb);
 	const climbValid = climbM === undefined || (climbM >= 0 && climbM <= MAX_CLIMB_M);
 	const distanceId = useId();
-	const wayBackId = useId();
 	const panelId = useId();
 
 	const handleSubmit = (e: FormEvent) => {
 		e.preventDefault();
-		if (!climbValid) return;
+		if (choice === 'new' && !climbValid) return;
 		setOpen(false);
-		onRequest({ target: { distanceM: distanceUnitConv[unit].convToBase(value), climbM } });
-	};
-
-	const handleWayBack = (wayBack: WayBack) => {
-		setOpen(false);
-		onRequest({ wayBack });
+		// Keep the choice, so that creating another trip doesn't need picking again.
+		setPicked(choice);
+		onRequest(
+			choice === 'new'
+				? { target: { distanceM: distanceUnitConv[unit].convToBase(value), climbM } }
+				: { wayBack: choice }
+		);
 	};
 
 	const buttonProps = {
@@ -113,77 +125,79 @@ export default function RoundTripButton({
 					},
 				}}
 			>
-				{canReturn && (
-					<>
-						<Typography id={wayBackId} variant="body2" sx={{ fontWeight: 500, mb: 1 }}>
-							Return to start
-						</Typography>
-						<Box role="group" aria-labelledby={wayBackId} sx={{ display: 'flex', gap: 1 }}>
-							<Button
-								variant="outlined"
-								onClick={() => handleWayBack('shortest')}
-								sx={{ flex: 1, minHeight: 48 }}
-							>
-								Shortest way
-							</Button>
-							<Button
-								variant="outlined"
-								onClick={() => handleWayBack('same')}
-								sx={{ flex: 1, minHeight: 48 }}
-							>
-								Same way
-							</Button>
-						</Box>
-						<Divider sx={{ my: 2 }}>
-							<Typography variant="caption" color="text.secondary">
-								or plan a new one
-							</Typography>
-						</Divider>
-					</>
-				)}
 				<form onSubmit={handleSubmit} style={{ display: 'grid', rowGap: 16 }}>
-					<div>
-						<Typography
-							id={distanceId}
-							variant="body2"
-							sx={{ display: 'flex', justifyContent: 'space-between', fontWeight: 500 }}
+					{canReturn && (
+						<RadioGroup
+							aria-label="Kind of round trip"
+							value={choice}
+							onChange={(_e, v) => setPicked(v as Choice)}
 						>
-							Distance
-							<span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>
-								{value} {unit}
-							</span>
-						</Typography>
-						<Slider
-							value={value}
-							onChange={(_e, v) => setDistance(v as number)}
-							min={MIN_DISTANCE}
-							max={MAX_DISTANCE[unit]}
-							step={5}
-							aria-labelledby={distanceId}
-							getAriaValueText={(v) => `${v} ${unit}`}
-							sx={{ display: 'block', mx: 'auto', width: 'calc(100% - 20px)' }}
-						/>
-					</div>
-					<TextField
-						label="Climbing (optional)"
-						size="small"
-						type="number"
-						value={climb}
-						onChange={(e) => setClimb(e.target.value)}
-						error={!climbValid}
-						helperText={
-							climbValid ? 'Leave empty to use your Hills setting.' : `Enter 0 to ${MAX_CLIMB_M} m.`
-						}
-						InputProps={{ endAdornment: <InputAdornment position="end">m</InputAdornment> }}
-						inputProps={{ min: 0, max: MAX_CLIMB_M, step: 'any' }}
-					/>
-					<Button type="submit" variant="contained" disabled={!climbValid} sx={{ minHeight: 48 }}>
-						Create round trip
+							{CHOICES.map(({ value, label }) => (
+								<FormControlLabel
+									key={value}
+									value={value}
+									label={label}
+									control={<Radio />}
+									sx={{ mr: 0, '@media (pointer: coarse)': { minHeight: 48 } }}
+								/>
+							))}
+						</RadioGroup>
+					)}
+					{choice === 'new' && (
+						<>
+							<div>
+								<Typography
+									id={distanceId}
+									variant="body2"
+									sx={{ display: 'flex', justifyContent: 'space-between', fontWeight: 500 }}
+								>
+									Distance
+									<span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>
+										{value} {unit}
+									</span>
+								</Typography>
+								<Slider
+									value={value}
+									onChange={(_e, v) => setDistance(v as number)}
+									min={MIN_DISTANCE}
+									max={MAX_DISTANCE[unit]}
+									step={5}
+									aria-labelledby={distanceId}
+									getAriaValueText={(v) => `${v} ${unit}`}
+									sx={{ display: 'block', mx: 'auto', width: 'calc(100% - 20px)' }}
+								/>
+							</div>
+							<TextField
+								label="Climbing (optional)"
+								size="small"
+								type="number"
+								value={climb}
+								onChange={(e) => setClimb(e.target.value)}
+								error={!climbValid}
+								helperText={
+									climbValid
+										? 'Leave empty to use your Hills setting.'
+										: `Enter 0 to ${MAX_CLIMB_M} m.`
+								}
+								InputProps={{ endAdornment: <InputAdornment position="end">m</InputAdornment> }}
+								inputProps={{ min: 0, max: MAX_CLIMB_M, step: 'any' }}
+							/>
+						</>
+					)}
+					<Button
+						type="submit"
+						variant="contained"
+						disabled={choice === 'new' && !climbValid}
+						sx={{ minHeight: 48 }}
+					>
+						{choice === 'new' ? 'Create round trip' : 'Add way back'}
 					</Button>
 					<Typography variant="caption" color="text.secondary">
-						{hasRoute
-							? 'Starts where your route starts, and replaces the route. Create another to get a different trip.'
-							: 'Starts in the middle of the map. To start somewhere else, click the map first.'}
+						{choice !== 'new'
+							? 'Keeps your route and adds the way back to its end.'
+							: hasRoute
+								? 'Starts where your route starts, and replaces the route. Create another to get a different trip.'
+								: 'Starts in the middle of the map. To start somewhere else, click the map first.'}
 					</Typography>
 				</form>
 			</Popover>
