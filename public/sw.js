@@ -6,13 +6,7 @@ const CACHE_NAME = 'bfree-v3';
 
 // Assets that are pre-cached when the service worker installs.
 // These cover the app shell so the app loads offline immediately.
-const PRECACHE_URLS = [
-	'/',
-	'/manifest.json',
-	'/favicon.ico',
-	'/icon-192x192.png',
-	'/icon-512x512.png',
-];
+const PRECACHE_URLS = ['/', '/manifest.json', '/favicon.ico', '/icon-192x192.png', '/icon-512x512.png'];
 
 // Install: pre-cache the app shell.
 self.addEventListener('install', (event) => {
