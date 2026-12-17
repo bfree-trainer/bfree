@@ -48,7 +48,7 @@ export default function FlightRecorder({ startTime, activityType }: { startTime:
 			}
 
 			let wheelRevolutionsOffset: number; // used as an offset for CscMeasurements
-			let prevTrainerAccumulatedDistance: number = 0;
+			let prevTrainerAccumulatedDistance: number | undefined;
 			let calculatedDistance: number = 0;
 			let altitude: number = 0;
 			const intervalId = setInterval(() => {
@@ -61,6 +61,10 @@ export default function FlightRecorder({ startTime, activityType }: { startTime:
 					if (resetOffset) {
 						resetOffset = false;
 						offset = Date.now();
+						// Sensors keep counting before the ride and during pauses, so
+						// distance is measured from the first reading after either.
+						wheelRevolutionsOffset = undefined;
+						prevTrainerAccumulatedDistance = undefined;
 					}
 
 					const cadence = getCyclingCadenceMeasurement();
@@ -80,7 +84,9 @@ export default function FlightRecorder({ startTime, activityType }: { startTime:
 							// the future readings. Indeed, the reset operation might not be
 							// even available in many sensors.
 							if (wheelRevolutionsOffset === undefined) {
-								wheelRevolutionsOffset = speed.cumulativeWheelRevolutions;
+								wheelRevolutionsOffset =
+									speed.cumulativeWheelRevolutions -
+									calculatedDistance / (bikeParams.wheelCircumference / 1000);
 							}
 							// We calculate the distance inside this if block because the number of
 							// cumulative wheel revolutions might not be available at every measurement point.
@@ -97,6 +103,7 @@ export default function FlightRecorder({ startTime, activityType }: { startTime:
 						} else if ('accumulatedDistance' in speed) {
 							const prevCalculatedDistance = calculatedDistance;
 
+							prevTrainerAccumulatedDistance ??= speed.accumulatedDistance;
 							calculatedDistance += speed.accumulatedDistance - prevTrainerAccumulatedDistance;
 							if (prevTrainerAccumulatedDistance > speed.accumulatedDistance) {
 								// ANT+ Device Profile - Fitness Equipment - Rev 5.0, 9.1.2
@@ -117,13 +124,14 @@ export default function FlightRecorder({ startTime, activityType }: { startTime:
 							altitude += elevDiff;
 						}
 					}
-					const loggedAlt = slope === undefined ? undefined : altitude;
+					// The route's own height is better than one worked out from the slope.
+					const loggedAlt = virtualPosition?.ele ?? (slope === undefined ? undefined : altitude);
 
 					// TODO Do whatever filtering is required
 					const now = Date.now();
 					logger.addTrackPoint({
 						time: now,
-						position: virtualPosition !== null ? virtualPosition : undefined,
+						position: virtualPosition ? { lat: virtualPosition.lat, lon: virtualPosition.lon } : undefined,
 						alt: loggedAlt,
 						dist: !speed ? undefined : calculatedDistance || 0,
 						speed: !speed ? undefined : speed.speed,
