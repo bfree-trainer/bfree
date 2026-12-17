@@ -23,7 +23,7 @@ import {
 } from 'lib/virtual_params';
 import createWorkoutRunner, { type RunnerResponse } from 'lib/workout_runner';
 import { useRouter } from 'next/router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export default function WorkoutController({
 	setMeta,
@@ -48,6 +48,14 @@ export default function WorkoutController({
 		[bike]
 	);
 	const [message, setMessage] = useState('');
+	const { id: workoutId, type: rideType } = router.query;
+
+	// The parent creates new callbacks on every render, i.e. on every tick.
+	// Those must not restart the runner because the script would lose its state.
+	const callbacksRef = useRef({ setMeta, doSplit, endRide });
+	useEffect(() => {
+		callbacksRef.current = { setMeta, doSplit, endRide };
+	});
 
 	const sendBasic = useCallback(
 		async (value: number) => {
@@ -76,7 +84,6 @@ export default function WorkoutController({
 	useEffect(() => {
 		let wr: ReturnType<typeof createWorkoutRunner>;
 
-		const { id: workoutId, type: rideType } = router.query;
 		if (router.isReady && rideType === 'workout' && typeof workoutId === 'string') {
 			let prevType: 'basicLoad' | 'power' | 'slope' | undefined;
 			let prevValue: number | undefined;
@@ -93,7 +100,7 @@ export default function WorkoutController({
 					return null;
 				}
 
-				setMeta(avatar, `${name} ${getDayPeriod(new Date(Date.now()))}`);
+				callbacksRef.current.setMeta(avatar, `${name} ${getDayPeriod(new Date(Date.now()))}`);
 
 				if (!smartTrainerControl) {
 					// We cannot continue further on without
@@ -113,24 +120,27 @@ export default function WorkoutController({
 					}
 
 					if (msg.doSplit) {
-						doSplit(msg.time, msg.doSplit);
-					} else if (msg.doStop && typeof msg.doStop === 'string') {
-						endRide(msg.doStop);
+						// Laps are in wall-clock time, whereas msg.time is elapsed time.
+						callbacksRef.current.doSplit(Date.now(), msg.doSplit);
+					}
+
+					if (msg.doStop && typeof msg.doStop === 'string') {
+						callbacksRef.current.endRide(msg.doStop);
 					} else if (msg.doStop) {
-						endRide();
-					} else if (msg.basicLoad) {
+						callbacksRef.current.endRide();
+					} else if (typeof msg.basicLoad === 'number') {
 						if (prevType != 'basicLoad' || prevValue != msg.basicLoad) {
 							sendBasic(msg.basicLoad).catch(console.error);
 						}
 						prevType = 'basicLoad';
 						prevValue = msg.basicLoad;
-					} else if (msg.power) {
+					} else if (typeof msg.power === 'number') {
 						if (prevType != 'power' || prevValue != msg.power) {
 							sendPower(msg.power).catch(console.error);
 						}
 						prevType = 'power';
 						prevValue = msg.power;
-					} else if (msg.slope) {
+					} else if (typeof msg.slope === 'number') {
 						if (prevType != 'slope' || prevValue != msg.slope) {
 							sendSlope(msg.slope).catch(console.error);
 						}
@@ -162,18 +172,7 @@ export default function WorkoutController({
 				wr.terminate();
 			}
 		};
-	}, [
-		doSplit,
-		endRide,
-		router.isReady,
-		router.query,
-		sendBasic,
-		sendPower,
-		sendSlope,
-		setControlParams,
-		setMeta,
-		smartTrainerControl,
-	]);
+	}, [rideType, router.isReady, sendBasic, sendPower, sendSlope, setControlParams, smartTrainerControl, workoutId]);
 
 	// Call the workout script on every tick.
 	// How? We sort of cheat a bit, we never registered to any event but we
