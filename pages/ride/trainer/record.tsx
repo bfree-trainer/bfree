@@ -46,7 +46,7 @@ let TrainerEmulatorOverlay: () => JSX.Element | null = () => null;
 if (EMULATOR_ENABLED) {
 	// This dynamic require is intentional: when the env flag is false the
 	// bundler tree-shakes this branch away.
-	TrainerEmulatorOverlay = require('components/TrainerEmulator').TrainerEmulatorOverlay;
+	TrainerEmulatorOverlay = require('components/trainer/TrainerEmulator').TrainerEmulatorOverlay;
 }
 
 const PREFIX = 'record';
