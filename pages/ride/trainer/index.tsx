@@ -15,7 +15,7 @@ export default function IndoorTrainer() {
 		<Container maxWidth="md">
 			<MyHead title="Indoor Trainer" />
 			<Box>
-				<Title href="/ride">Indoor Trainer</Title>
+				<Title href="/">Indoor Trainer</Title>
 				<Typography variant="body1" color="text.primary" sx={{ mt: 2, mb: 2 }}>
 					Choose how you want to ride.
 				</Typography>

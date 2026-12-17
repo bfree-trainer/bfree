@@ -105,7 +105,7 @@ export default function Heatmap() {
 	return (
 		<Container maxWidth="md">
 			<MyHead title="Heatmap" />
-			<Title href="/">Heatmap</Title>
+			<Title href="/history">Heatmap</Title>
 			<Typography variant="body1" color="text.primary" sx={{ mt: 2, mb: 2 }}>
 				{hasData
 					? `Showing ${tracks.length} ride${tracks.length !== 1 ? 's' : ''} with GPS data.`

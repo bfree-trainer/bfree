@@ -300,8 +300,6 @@ function BestEffortRow({ label, value }: { label: string; value: string }) {
 	);
 }
 
-// ─── Main page ────────────────────────────────────────────────────────────────
-
 export default function Progress() {
 	const [logs, setLogs] = useState<RideEntry[]>([]);
 	const [loaded, setLoaded] = useState(false);
@@ -395,7 +393,7 @@ export default function Progress() {
 	return (
 		<Container maxWidth="md">
 			<MyHead title="Progress" />
-			<Title href="/">Progress</Title>
+			<Title href="/history">Progress</Title>
 
 			{/* All-time summary */}
 			<Paper

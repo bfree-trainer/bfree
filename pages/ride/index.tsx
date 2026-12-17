@@ -24,9 +24,6 @@ export default function Ride() {
 					<MenuCard title="Indoor Trainer" href="/ride/trainer">
 						Indoor smart trainer ride.
 					</MenuCard>
-					<MenuCard title="Road" href="/ride/road">
-						Ride outdoors on a road.
-					</MenuCard>
 				</Grid>
 			</Box>
 		</Container>

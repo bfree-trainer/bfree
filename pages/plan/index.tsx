@@ -10,18 +10,18 @@ import MenuCard from 'components/MenuCard';
 import MyHead from 'components/MyHead';
 import Title from 'components/Title';
 
-export default function Road() {
+export default function Plan() {
 	return (
 		<Container maxWidth="md">
-			<MyHead title="Road" />
+			<MyHead title="Plan" />
 			<Box>
 				<Title href="/">Road</Title>
 				<Typography variant="body1" color="text.primary" sx={{ mt: 2, mb: 2 }}>
-					Choose how you want to ride.
+					Ride planning.
 				</Typography>
 
 				<Grid container direction="row" alignItems="center" spacing={2}>
-					<MenuCard title="Course" href="/ride/road/course">
+					<MenuCard title="Course" href="/plan/course">
 						Find or plan a course.
 					</MenuCard>
 				</Grid>
