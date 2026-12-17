@@ -7,9 +7,11 @@ import CircularProgress from '@mui/material/CircularProgress';
 import L from 'leaflet';
 import { AppUpdatedError } from 'lib/app_update';
 import type { Coord, CourseData, RoadSurface } from 'lib/gpx_parser';
+import haversine from 'lib/haversine';
 import { rideRepository } from 'lib/orm';
 import { extractAllGpsPoints, getPopularityWaypoints } from 'lib/popularity_routing';
-import { getElevations, getRoute, type HillPreference } from 'lib/routing';
+import { planRoundTrip, type RoundTripRequest, type RoundTripTarget, type WayBack } from 'lib/round_trip';
+import { getElevations, getRoute, type HillPreference, type RouteOptions } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -44,6 +46,12 @@ type RoutePlannerState = {
 
 type RouteSnapshot = Pick<RoutePlannerState, 'waypoints' | 'segments'>;
 
+/** The user is told when a round trip differs from what they asked for by more than this share. */
+const ROUND_TRIP_OFF_SHARE = 0.2;
+
+/** A route that ends this close to its start, in metres, is already back there. */
+const AT_START_M = 10;
+
 /** Upper bound on remembered undo steps. */
 const MAX_HISTORY = 100;
 
@@ -52,6 +60,8 @@ type RoutePlannerAction =
 	| { type: 'MOVE_WAYPOINT'; index: number; waypoint: Coord; prevSegment?: EleCoord[]; nextSegment?: EleCoord[] }
 	| { type: 'INSERT_WAYPOINT'; index: number; waypoint: Coord; prevSegment: EleCoord[]; nextSegment: EleCoord[] }
 	| { type: 'DELETE_WAYPOINT'; index: number; newSegment?: EleCoord[] }
+	| { type: 'REPLACE_ROUTE'; waypoints: Coord[]; segments: EleCoord[][] }
+	| { type: 'REVERSE' }
 	| { type: 'UNDO' }
 	| { type: 'REDO' }
 	| { type: 'CLEAR' }
@@ -59,7 +69,7 @@ type RoutePlannerAction =
 
 /**
  * Wraps the edit reducer with an undo/redo history: every edit (add, insert,
- * move, delete, clear) stores a snapshot of the route before it, UNDO restores
+ * move, delete, replace, reverse, clear) stores a snapshot of the route before it, UNDO restores
  * the most recent snapshot and REDO re-applies an undone one.
  */
 function routePlannerReducer(state: RoutePlannerState, action: RoutePlannerAction): RoutePlannerState {
@@ -98,6 +108,24 @@ function routePlannerReducer(state: RoutePlannerState, action: RoutePlannerActio
 			return { ...next, history: [...state.history, current].slice(-MAX_HISTORY), future: [] };
 		}
 	}
+}
+
+/** The same route ridden the other way, split at the same waypoints. */
+function reverseSegments(segments: EleCoord[][]): EleCoord[][] {
+	const path = segments.flat();
+	// Each point carries the surface of the road leading up to it, which is
+	// now the road that used to lead away from it.
+	const reversed = path.map(({ surface: _, ...p }, i): EleCoord => {
+		const surface = path[i + 1]?.surface;
+		return surface ? { ...p, surface } : p;
+	});
+	let end = -1;
+	/** Index in `path` of each waypoint: the last point of its segment. */
+	const at = segments.map((segment) => {
+		end += segment.length;
+		return end;
+	});
+	return at.map((from, i) => reversed.slice(from, at[i + 1] ?? from + 1).reverse()).reverse();
 }
 
 function editReducer(state: RoutePlannerState, action: RoutePlannerAction): RoutePlannerState {
@@ -166,6 +194,15 @@ function editReducer(state: RoutePlannerState, action: RoutePlannerAction): Rout
 			}
 			return { ...state, waypoints: newWaypoints, segments: newSegments, isRouting: false };
 		}
+		case 'REPLACE_ROUTE':
+			return { ...state, waypoints: action.waypoints, segments: action.segments, isRouting: false };
+		case 'REVERSE':
+			if (state.isRouting || state.waypoints.length < 2) return state;
+			return {
+				...state,
+				waypoints: state.waypoints.toReversed(),
+				segments: reverseSegments(state.segments),
+			};
 		case 'CLEAR':
 			return { ...state, waypoints: [], segments: [], isRouting: false };
 		default:
@@ -263,26 +300,30 @@ function createWaypointIcon(type: 'start' | 'end' | 'via') {
 // ---------------------------------------------------------------------------
 
 /**
- * Adds a custom Leaflet toolbar with Undo / Redo / Clear buttons to the map.
+ * Adds a custom Leaflet toolbar with Undo / Redo / Reverse / Clear buttons to the map.
  * Uses stable refs for callbacks so the control is only created once.
  */
 function RoutePlannerControls({
 	onUndo,
 	onRedo,
+	onReverse,
 	onClear,
 }: {
 	onUndo: () => void;
 	onRedo: () => void;
+	onReverse: () => void;
 	onClear: () => void;
 }) {
 	const map = useMap();
 	const onUndoRef = useRef(onUndo);
 	const onRedoRef = useRef(onRedo);
+	const onReverseRef = useRef(onReverse);
 	const onClearRef = useRef(onClear);
 	// Keep refs fresh after every render so the Leaflet control never holds stale callbacks.
 	useEffect(() => {
 		onUndoRef.current = onUndo;
 		onRedoRef.current = onRedo;
+		onReverseRef.current = onReverse;
 		onClearRef.current = onClear;
 	});
 
@@ -313,6 +354,18 @@ function RoutePlannerControls({
 					L.DomEvent.stopPropagation(e);
 					L.DomEvent.preventDefault(e);
 					onRedoRef.current();
+				});
+
+				const reverseBtn = L.DomUtil.create('a', '', container);
+				reverseBtn.title = 'Reverse route';
+				reverseBtn.href = '#';
+				reverseBtn.setAttribute('role', 'button');
+				reverseBtn.setAttribute('aria-label', 'Reverse route');
+				reverseBtn.innerHTML = '&#8645;'; // ⇅
+				L.DomEvent.on(reverseBtn, 'click', (e) => {
+					L.DomEvent.stopPropagation(e);
+					L.DomEvent.preventDefault(e);
+					onReverseRef.current();
 				});
 
 				const clearBtn = L.DomUtil.create('a', '', container);
@@ -350,7 +403,7 @@ const SLOW_ROUTING_S = 4;
  * the elapsed time once it takes a while, so a slow route doesn't look like
  * a click that did nothing.
  */
-function RoutingStatus({ isRouting }: { isRouting: boolean }) {
+function RoutingStatus({ isRouting, label }: { isRouting: boolean; label: string }) {
 	const map = useMap();
 	const [elapsed, setElapsed] = useState(0);
 
@@ -408,8 +461,7 @@ function RoutingStatus({ isRouting }: { isRouting: boolean }) {
 				}}
 			/>
 			<span>
-				Finding route…
-				{slow && ` ${elapsed} s`}
+				{label}…{slow && ` ${elapsed} s`}
 			</span>
 			{slow && (
 				<Box component="span" sx={{ fontWeight: 400, opacity: 0.85, display: { xs: 'none', sm: 'inline' } }}>
@@ -470,9 +522,12 @@ export default function RoutePlanner({
 	initialCourse,
 	popularityRouting = false,
 	avoidUnpaved = false,
+	fewerTurns = false,
 	hills = 'neutral',
 	maxGradePct,
+	roundTripRequest,
 	onRoutingError,
+	onNotice,
 }: {
 	setCourse: (c: CourseData) => void;
 	initialCourse?: CourseData | null;
@@ -481,10 +536,16 @@ export default function RoutePlanner({
 	popularityRouting?: boolean;
 	/** When true, routes stay off gravel and other unpaved surfaces where possible. */
 	avoidUnpaved?: boolean;
+	/** When true, routes stay on the same road rather than save a little distance. */
+	fewerTurns?: boolean;
 	/** Whether routes avoid hills, seek climbs, or just count climbing time. */
 	hills?: HillPreference;
 	/** Steepest grade to route over, in percent; defaults to one suiting `hills`. */
 	maxGradePct?: number;
+	/** A new object here makes the planner plan a round trip, or lead the route back to its start. */
+	roundTripRequest?: RoundTripRequest | null;
+	/** Called with something worth telling the user that isn't an error. */
+	onNotice?: (message: string) => void;
 	/** Called with a user-facing message when a leg can't be routed. */
 	onRoutingError?: (message: string) => void;
 }) {
@@ -500,6 +561,8 @@ export default function RoutePlanner({
 	// failing silently.
 	const onRoutingErrorRef = useRef(onRoutingError);
 	onRoutingErrorRef.current = onRoutingError;
+	const onNoticeRef = useRef(onNotice);
+	onNoticeRef.current = onNotice;
 	const reportRoutingError = (err: unknown, outcome: string) => {
 		const reason = err instanceof Error ? err.message : String(err);
 		// An expected outcome (e.g. a point far from any road) that the user is
@@ -576,7 +639,12 @@ export default function RoutePlanner({
 	 * Route between two waypoints, optionally injecting popular intermediate
 	 * waypoints when popularity routing is enabled.
 	 */
-	const routeSegment = async (from: Coord, to: Coord, approach?: Coord): Promise<Coord[]> => {
+	const routeSegment = async (
+		from: Coord,
+		to: Coord,
+		approach?: Coord,
+		extra?: Pick<RouteOptions, 'hills' | 'avoidRoads'>
+	): Promise<EleCoord[]> => {
 		let waypoints: Coord[] = [from, to];
 		if (popularityRoutingRef.current && historicalPointsRef.current.length > 0) {
 			const popularWps = getPopularityWaypoints(from, to, historicalPointsRef.current);
@@ -586,9 +654,11 @@ export default function RoutePlanner({
 		}
 		return getRoute(waypoints, {
 			avoidUnpaved: avoidUnpavedRef.current,
+			fewerTurns: fewerTurnsRef.current,
 			hills: hillsRef.current,
 			maxGradePct: maxGradeRef.current,
 			approach,
+			...extra,
 		});
 	};
 
@@ -599,17 +669,21 @@ export default function RoutePlanner({
 	const [pendingLegs, setPendingLegs] = useState<Coord[][]>([]);
 	/** A newly clicked waypoint, shown until its leg is routed and it's added for real. */
 	const [pendingPoint, setPendingPoint] = useState<Coord | null>(null);
+	const [planningRoundTrip, setPlanningRoundTrip] = useState(false);
 	useEffect(() => {
 		if (state.isRouting) return;
 		setPendingLegs([]);
 		setPendingPoint(null);
+		setPlanningRoundTrip(false);
 	}, [state.isRouting]);
 
 	const avoidUnpavedRef = useRef(avoidUnpaved);
+	const fewerTurnsRef = useRef(fewerTurns);
 	const hillsRef = useRef(hills);
 	const maxGradeRef = useRef(maxGradePct);
 	useEffect(() => {
 		avoidUnpavedRef.current = avoidUnpaved;
+		fewerTurnsRef.current = fewerTurns;
 		hillsRef.current = hills;
 		maxGradeRef.current = maxGradePct;
 	});
@@ -737,6 +811,15 @@ export default function RoutePlanner({
 
 	const handleUndo = () => dispatch({ type: 'UNDO' });
 	const handleRedo = () => dispatch({ type: 'REDO' });
+
+	const handleReverse = () => {
+		const { waypoints, isRouting } = stateRef.current;
+		if (isRouting || waypoints.length < 2) return;
+		dispatch({ type: 'REVERSE' });
+		// The route stays on the same roads, rather than being routed again,
+		// so that an imported or hand-shaped route keeps its shape.
+		onNoticeRef.current?.('Route reversed on the same roads. Check it for one-way streets before riding outdoors.');
+	};
 
 	const handleClear = () => {
 		dispatch({ type: 'CLEAR' });
@@ -894,6 +977,84 @@ export default function RoutePlanner({
 		},
 	});
 
+	/** Replace the route with a round trip from its start, or from the middle of the map. */
+	const handleRoundTrip = async (target: RoundTripTarget) => {
+		const { waypoints, isRouting } = stateRef.current;
+		if (isRouting) return;
+		const { lat, lng } = map.getCenter().wrap();
+		const start = waypoints[0] ?? { lat, lon: lng };
+		setPendingPoint(start);
+		setPlanningRoundTrip(true);
+		dispatch({ type: 'SET_ROUTING', value: true });
+		try {
+			const trip = await planRoundTrip(start, target, (from, to, { approach, avoidRoads, hills }) =>
+				routeSegment(from, to, approach, { avoidRoads, ...(hills && { hills }) })
+			);
+			dispatch({ type: 'REPLACE_ROUTE', waypoints: trip.waypoints, segments: trip.segments });
+			map.fitBounds(L.latLngBounds(trip.segments.flat().map(({ lat, lon }) => [lat, lon])), {
+				padding: [32, 32],
+			});
+			const tooFar = Math.abs(trip.distanceM / target.distanceM - 1) > ROUND_TRIP_OFF_SHARE;
+			const climbOffM = target.climbM === undefined ? 0 : Math.abs(trip.climbM - target.climbM);
+			if (tooFar || climbOffM > Math.max(50, target.climbM * ROUND_TRIP_OFF_SHARE)) {
+				onNoticeRef.current?.('This is the closest round trip found. Create another to try a different way.');
+			}
+		} catch (err) {
+			if (abandonEdit(err)) return;
+			reportRoutingError(err, 'no round trip was made');
+			dispatch({ type: 'SET_ROUTING', value: false });
+		}
+	};
+
+	/** Add a leg from the end of the route back to its start. */
+	const handleWayBack = async (way: WayBack) => {
+		const { waypoints, segments, isRouting } = stateRef.current;
+		if (isRouting || waypoints.length < 2) return;
+		const start = waypoints[0];
+		const end = waypoints[waypoints.length - 1];
+		if (haversine([end.lat, end.lon], [start.lat, start.lon]) < AT_START_M) {
+			onNoticeRef.current?.('The route already ends at its start.');
+			return;
+		}
+
+		if (way === 'same') {
+			// One leg, so that deleting the end takes the whole way back off again.
+			const segment = reverseSegments(segments).flat().slice(1);
+			dispatch({ type: 'ADD_POINT', waypoint: start, segment });
+			onNoticeRef.current?.(
+				'The way back uses the same roads. Check it for one-way streets before riding outdoors.'
+			);
+			return;
+		}
+
+		setPendingLegs([[end, start]]);
+		dispatch({ type: 'SET_ROUTING', value: true });
+		try {
+			// Straight home: no detours for climbs, flat roads, fewer turns or
+			// popular roads, and turning round at the end is fine.  Gravel is
+			// still avoided if the user wants that.
+			const path = await getRoute([end, start], { avoidUnpaved: avoidUnpavedRef.current });
+			dispatch({ type: 'ADD_POINT', waypoint: start, segment: path.slice(1) });
+		} catch (err) {
+			if (abandonEdit(err)) return;
+			reportRoutingError(err, 'no way back was added');
+			dispatch({ type: 'SET_ROUTING', value: false });
+		}
+	};
+
+	const handleRequest = (request: RoundTripRequest) =>
+		'wayBack' in request ? handleWayBack(request.wayBack) : handleRoundTrip(request.target);
+
+	// Start on each new request, but not on one from before this planner was opened.
+	const handleRequestRef = useRef(handleRequest);
+	handleRequestRef.current = handleRequest;
+	const lastRoundTripRef = useRef(roundTripRequest);
+	useEffect(() => {
+		if (roundTripRequest === lastRoundTripRef.current) return;
+		lastRoundTripRef.current = roundTripRequest;
+		if (roundTripRequest) handleRequestRef.current(roundTripRequest);
+	}, [roundTripRequest]);
+
 	// Flatten segments into a single [lat, lon][] array for the polyline.
 	// Each segment[i>0] already excludes its preceding waypoint, so .flat()
 	// produces the complete path without duplicating boundary coordinates.
@@ -903,8 +1064,16 @@ export default function RoutePlanner({
 	return (
 		<>
 			<MapCursorCrosshair />
-			<RoutePlannerControls onUndo={handleUndo} onRedo={handleRedo} onClear={handleClear} />
-			<RoutingStatus isRouting={state.isRouting} />
+			<RoutePlannerControls
+				onUndo={handleUndo}
+				onRedo={handleRedo}
+				onReverse={handleReverse}
+				onClear={handleClear}
+			/>
+			<RoutingStatus
+				isRouting={state.isRouting}
+				label={planningRoundTrip ? 'Finding a round trip' : 'Finding route'}
+			/>
 			{pendingLegs.map((leg, i) => (
 				<Polyline
 					// biome-ignore lint/suspicious/noArrayIndexKey: a short, fixed list redrawn as a whole

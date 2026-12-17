@@ -56,6 +56,8 @@ export type RouteOptions = {
 	 * `DEFAULT_MAX_GRADE_PCT` for the hill preference.
 	 */
 	maxGradePct?: number;
+	/** Prefer staying on the same road over a slightly shorter way with more turns. */
+	fewerTurns?: boolean;
 	/** A* heuristic weight; see `HEURISTIC_WEIGHT`.  For tuning and tests. */
 	heuristicWeight?: number;
 	/**
@@ -64,7 +66,26 @@ export type RouteOptions = {
 	 * turning back the way the rider came, and rides on to a junction instead.
 	 */
 	approach?: { lat: number; lon: number };
+	/**
+	 * Points of a route ridden before.  Its roads are used again only when
+	 * the way round is much longer.  For round trips.
+	 */
+	avoidRoads?: { lat: number; lon: number }[];
 };
+
+/**
+ * Cost of a turn at a junction when routes should have fewer of them, in
+ * perceived seconds: a turn is worth riding about 300 m further on an
+ * ordinary street to avoid.  It grows from nothing at `TURN_MIN_ANGLE`
+ * degrees, which is still just following the road, to all of it at
+ * `TURN_FULL_ANGLE`.
+ */
+export const TURN_COST_S = 60;
+export const TURN_MIN_ANGLE = 30;
+export const TURN_FULL_ANGLE = 60;
+
+/** Cost multiplier for roads that were ridden before. */
+export const RIDDEN_PENALTY = 4;
 
 /**
  * Cost multiplier for unpaved ways when they should be avoided.  A penalty

@@ -6,13 +6,7 @@ const CACHE_NAME = 'bfree-v3';
 
 // Assets that are pre-cached when the service worker installs.
 // These cover the app shell so the app loads offline immediately.
-const PRECACHE_URLS = [
-	'/',
-	'/manifest.json',
-	'/favicon.ico',
-	'/icon-192x192.png',
-	'/icon-512x512.png',
-];
+const PRECACHE_URLS = ['/', '/manifest.json', '/favicon.ico', '/icon-192x192.png', '/icon-512x512.png'];
 
 // Install: pre-cache the app shell.
 self.addEventListener('install', (event) => {
@@ -65,6 +59,10 @@ self.addEventListener('fetch', (event) => {
 	// worker in IndexedDB; caching them here as well would only double the
 	// storage.
 	if (url.pathname.endsWith('.pbf') || url.pathname.includes('/terrarium/')) return;
+
+	// Requests that ask not to be stored, such as address searches, which
+	// would otherwise leave a record of where the user has been looking.
+	if (request.cache === 'no-store') return;
 
 	const isNavigation = request.mode === 'navigate' || request.destination === 'document';
 

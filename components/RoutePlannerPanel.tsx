@@ -27,12 +27,14 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import type L from 'leaflet';
 import { onAppUpdated } from 'lib/app_update';
 import { findClimbs } from 'lib/climbs';
+import { elevationGainM } from 'lib/elevation_gain';
+import type { Place } from 'lib/geocode';
 import { useGlobalState } from 'lib/global';
 import { type CourseData, courseDistanceM, getMapBounds, gpxDocument2obj } from 'lib/gpx_parser';
-import haversine from 'lib/haversine';
 import type { PersistedCourse } from 'lib/orm';
 import { courseRepository, rideRepository } from 'lib/orm';
 import { rideTracks } from 'lib/ride_tracks';
+import type { RoundTripRequest } from 'lib/round_trip';
 import { ANY_GRADE_PCT, DEFAULT_MAX_GRADE_PCT, type HillPreference, MAX_GRADE_CHOICES_PCT } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
 import { smartDistanceUnitFormat } from 'lib/units';
@@ -47,8 +49,11 @@ import type { MapCourseArg as CourseArg } from './map/Course';
 import type { EleArg } from './map/Ele';
 import type { MapMarkerArg } from './map/Marker';
 import type { OpenStreetMapArg } from './map/OpenStreetMap';
+import type { PlacePinArg } from './map/PlacePin';
 import type { RideHeatmapLayerArgs } from './map/RideHeatmapLayer';
 import type { RoutePlannerArg } from './map/RoutePlanner';
+import PlaceSearch from './PlaceSearch';
+import RoundTripButton from './RoundTripButton';
 import RouteOptions, { type RoutingMode } from './RouteOptions';
 import SurfaceBar from './SurfaceBar';
 
@@ -65,10 +70,12 @@ const DynamicRoutePlanner = dynamic<RoutePlannerArg>(() => import('./map/RoutePl
 	ssr: false,
 });
 const DynamicEle = dynamic<EleArg>(() => import('./map/Ele'), { ssr: false });
+const DynamicPlacePin = dynamic<PlacePinArg>(() => import('./map/PlacePin'), { ssr: false });
 const DynamicHeatmapLayer = dynamic<RideHeatmapLayerArgs>(() => import('./map/RideHeatmapLayer'), { ssr: false });
 
 const DEFAULT_COURSE_NAME = 'Untitled';
 const AVOID_UNPAVED_KEY = 'bfree.routing.avoidUnpaved';
+const FEWER_TURNS_KEY = 'bfree.routing.fewerTurns';
 const HILLS_KEY = 'bfree.routing.hills';
 const MAX_GRADE_KEY = 'bfree.routing.maxGrade';
 const HILL_PREFERENCES: readonly HillPreference[] = ['neutral', 'avoid', 'seek'];
@@ -115,48 +122,6 @@ function Stat({ value, label }: { value: string; label: string }) {
 			</Typography>
 		</Box>
 	);
-}
-
-/**
- * The elevation model includes buildings and bridges, which show up as short
- * spikes along city routes.  Elevation is averaged over this distance either
- * side of each point before summing the climb, and rises smaller than
- * `CLIMB_THRESHOLD_M` are ignored.
- */
-const CLIMB_SMOOTHING_M = 150;
-const CLIMB_THRESHOLD_M = 3;
-
-/** Approximate total climb in metres. */
-function elevationGainM(course: CourseData): number {
-	let gain = 0;
-	for (const track of course.tracks) {
-		for (const seg of track.segments) {
-			const pts = seg.trackpoints.filter((tp) => tp.ele != null);
-			if (pts.length < 2) continue;
-			// Cumulative distance along the segment.
-			const dist = [0];
-			for (let i = 1; i < pts.length; i++) {
-				dist.push(dist[i - 1] + haversine([pts[i - 1].lat, pts[i - 1].lon], [pts[i].lat, pts[i].lon]));
-			}
-			// Sliding-window mean of elevation within ±CLIMB_SMOOTHING_M.
-			let lo = 0;
-			let hi = 0;
-			let sum = 0;
-			let base: number | undefined;
-			for (let i = 0; i < pts.length; i++) {
-				while (hi < pts.length && dist[hi] <= dist[i] + CLIMB_SMOOTHING_M) sum += pts[hi++].ele;
-				while (dist[lo] < dist[i] - CLIMB_SMOOTHING_M) sum -= pts[lo++].ele;
-				const ele = sum / (hi - lo);
-				if (base === undefined || ele < base) {
-					base = ele;
-				} else if (ele - base >= CLIMB_THRESHOLD_M) {
-					gain += ele - base;
-					base = ele;
-				}
-			}
-		}
-	}
-	return gain;
 }
 
 function MyLocationButton({
@@ -241,15 +206,20 @@ export default function RoutePlannerPanel({
 	const [routePlannerKey, setRoutePlannerKey] = useState(0);
 	const [routingMode, setRoutingMode] = useState<RoutingMode>('roads');
 	const [avoidUnpaved, setAvoidUnpaved] = useState(false);
+	const [fewerTurns, setFewerTurns] = useState(false);
 	const [hills, setHills] = useState<HillPreference>('neutral');
 	/** Steepest grade when seeking climbs, in percent, or ANY_GRADE_PCT. */
 	const [maxGradePct, setMaxGradePct] = useState<number>(DEFAULT_MAX_GRADE_PCT.seek);
 	const [showHeatmap, setShowHeatmap] = useState(false);
+	/** The place last searched for, marked on the map. */
+	const [place, setPlace] = useState<Place | null>(null);
+	const [roundTripRequest, setRoundTripRequest] = useState<RoundTripRequest | null>(null);
 	// Remember the surface preference between visits.  Read after mount so
 	// the server-rendered markup matches the first client render.
 	useEffect(() => {
 		try {
 			setAvoidUnpaved(localStorage.getItem(AVOID_UNPAVED_KEY) === '1');
+			setFewerTurns(localStorage.getItem(FEWER_TURNS_KEY) === '1');
 			const storedHills = localStorage.getItem(HILLS_KEY) as HillPreference | null;
 			if (storedHills && HILL_PREFERENCES.includes(storedHills)) setHills(storedHills);
 			const storedGrade = Number(localStorage.getItem(MAX_GRADE_KEY));
@@ -263,6 +233,14 @@ export default function RoutePlannerPanel({
 		setAvoidUnpaved(value);
 		try {
 			localStorage.setItem(AVOID_UNPAVED_KEY, value ? '1' : '0');
+		} catch {
+			// Not persisted; the choice still applies to this session.
+		}
+	};
+	const handleFewerTurnsChange = (value: boolean) => {
+		setFewerTurns(value);
+		try {
+			localStorage.setItem(FEWER_TURNS_KEY, value ? '1' : '0');
 		} catch {
 			// Not persisted; the choice still applies to this session.
 		}
@@ -305,6 +283,7 @@ export default function RoutePlannerPanel({
 	const [lastSavedCourse, setLastSavedCourse] = useState<CourseData | null>(null);
 	const [isSaving, setIsSaving] = useState(false);
 	const [snack, setSnack] = useState<{ text: string; severity: 'error' | 'info' } | null>(null);
+	const showNotice = useCallback((text: string) => setSnack({ text, severity: 'info' }), []);
 	const showError = useCallback((text: string) => setSnack({ text, severity: 'error' }), []);
 	const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 	/** Too little room beside the sidebar for labels on every tool. */
@@ -417,7 +396,12 @@ export default function RoutePlannerPanel({
 	const hasUnsavedChanges = Boolean(routeHasData && course !== lastSavedCourse);
 
 	const distanceM = useMemo(() => (course ? courseDistanceM(course) : 0), [course]);
-	const climbM = useMemo(() => (course ? elevationGainM(course) : 0), [course]);
+	const climbM = useMemo(
+		() =>
+			course?.tracks.flatMap((t) => t.segments).reduce((sum, seg) => sum + elevationGainM(seg.trackpoints), 0) ??
+			0,
+		[course]
+	);
 	const climbs = useMemo(
 		() => (course ? findClimbs(course.tracks.flatMap((t) => t.segments.flatMap((s) => s.trackpoints))) : []),
 		[course]
@@ -581,9 +565,23 @@ export default function RoutePlannerPanel({
 								onMaxGradeChange={handleMaxGradeChange}
 								avoidUnpaved={avoidUnpaved}
 								onAvoidUnpavedChange={handleAvoidUnpavedChange}
-								// On phones the button gets a row of its own; elsewhere it
+								fewerTurns={fewerTurns}
+								onFewerTurnsChange={handleFewerTurnsChange}
+								// On phones it shares a second row with the round trip button; elsewhere it
 								// takes what the other tools leave, up to a set width.
-								sx={{ order: { xs: 10, sm: 0 }, flex: { xs: '1 0 100%', sm: '0 1 240px' } }}
+								sx={{
+									order: { xs: 10, sm: 0 },
+									flex: { xs: '1 0 calc(100% - 48px)', sm: '0 1 240px' },
+								}}
+							/>
+						)}
+						{editMode && (
+							<RoundTripButton
+								onRequest={setRoundTripRequest}
+								hasRoute={Boolean(routeHasData)}
+								canReturn={(course?.tracks[0]?.segments[0]?.trackpoints?.length ?? 0) > 1}
+								compact={isCompact}
+								sx={{ flex: 'none', order: { xs: 11, sm: 0 } }}
 							/>
 						)}
 						<Box sx={{ flex: 1 }} />
@@ -651,13 +649,18 @@ export default function RoutePlannerPanel({
 									initialCourse={course}
 									popularityRouting={routingMode === 'popular'}
 									avoidUnpaved={avoidUnpaved}
+									fewerTurns={fewerTurns}
 									hills={hills}
 									maxGradePct={hills === 'seek' ? maxGradePct : undefined}
+									roundTripRequest={roundTripRequest}
 									onRoutingError={showError}
+									onNotice={showNotice}
 								/>
 							) : null}
 							{course && !editMode ? <DynamicCourse course={course} /> : null}
+							{place ? <DynamicPlacePin place={place} animate={!prefersReducedMotion} /> : null}
 						</DynamicMap>
+						<PlaceSearch map={map} onSelect={setPlace} />
 						{editMode && (
 							<Paper
 								elevation={2}
