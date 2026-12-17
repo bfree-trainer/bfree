@@ -131,12 +131,12 @@ class LocalStorageWorkoutRepository implements WorkoutRepository {
 		const systemWorkouts: Array<[string, string, string]> = [
 			[
 				'FTP Test',
-				'Test your FTP with 5 min and 20 min all-out efforts, 10 min apart, after a warm-up with 3 × 1 min fast pedalling. Takes about 1 h. The easy parts are at 65% of your current FTP. Use your gears to adjust the resistance during the efforts. FTP is 95% of your average power over the 20 min effort.',
+				'Test your FTP with 5 min and 20 min all-out efforts, 10 min apart, after a warm-up with 3 × 1 min fast pedalling. Takes about 1 h. The easy parts are at 65% of your current FTP. During the all-out efforts the trainer simulates a 5% climb: set your pace with your gears. FTP is 95% of your average power over the 20 min effort.',
 				generateFTPTest(rider.ftp),
 			],
 			[
 				'RPO 1-12 FTP Test',
-				'Test your FTP with 1 min and 12 min all-out efforts, 20 min apart. Takes about 45 min. Use your gears to adjust the resistance during the efforts. Protocol by GCN Italia and the University of Milan.',
+				'Test your FTP with 1 min and 12 min all-out efforts, 20 min apart. Takes about 45 min. During the all-out efforts the trainer simulates a 5% climb: set your pace with your gears. Protocol by GCN Italia and the University of Milan.',
 				generateRPO112Test(),
 			],
 		];
