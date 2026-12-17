@@ -15,7 +15,7 @@ export default function Plan() {
 		<Container maxWidth="md">
 			<MyHead title="Plan" />
 			<Box>
-				<Title href="/">Road</Title>
+				<Title href="/">Plan</Title>
 				<Typography variant="body1" color="text.primary" sx={{ mt: 2, mb: 2 }}>
 					Ride planning.
 				</Typography>
