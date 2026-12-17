@@ -143,8 +143,11 @@ export type GlobalState = {
 	// Recording state
 	currentActivityLog: null | ReturnType<typeof createActivityLog>;
 	ridePaused: number; // -1 = not started; 0 = not paused; anything else is a timestamp
-	/** Current GPS position for virtual rides, updated every recording tick. Null in all other ride modes. */
-	virtualPosition: null | { lat: number; lon: number };
+	/**
+	 * Current position on the route for virtual and map rides, updated every recording tick.
+	 * Null in all other ride modes. `ele` is the height there in metres, if the route has heights.
+	 */
+	virtualPosition: null | { lat: number; lon: number; ele?: number };
 	elapsedTime: number;
 	elapsedLapTime: number;
 	rideDistance: number;

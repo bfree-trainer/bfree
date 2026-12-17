@@ -219,8 +219,11 @@ function MyLocationButton({
 export type RouteStat = { label: string; value: string };
 
 export type RoutePlannerPanelProps = {
-	/** Called whenever the active course or its name changes. */
-	onCourseChange?: (course: CourseData | null, courseName: string) => void;
+	/**
+	 * Called whenever the active course or its name changes, or it's saved.
+	 * `savedId` is the id it's stored under, or null if it has unsaved changes.
+	 */
+	onCourseChange?: (course: CourseData | null, courseName: string, savedId: string | null) => void;
 	/** Called whenever the edit (route planning) mode changes. */
 	onEditModeChange?: (editMode: boolean) => void;
 	/** Extra figures shown next to distance and climb (e.g. an estimated ride time). */
@@ -303,6 +306,9 @@ export default function RoutePlannerPanel({
 	 * Used to detect unsaved changes by reference equality.
 	 */
 	const [lastSavedCourse, setLastSavedCourse] = useState<CourseData | null>(null);
+	/** Storage id of `lastSavedCourse`. */
+	const [lastSavedId, setLastSavedId] = useState<string | null>(null);
+	const savedId = course && course === lastSavedCourse ? lastSavedId : null;
 	const [isSaving, setIsSaving] = useState(false);
 	const [snack, setSnack] = useState<{ text: string; severity: 'error' | 'info' } | null>(null);
 	const showError = useCallback((text: string) => setSnack({ text, severity: 'error' }), []);
@@ -356,8 +362,8 @@ export default function RoutePlannerPanel({
 
 	// Notify parent whenever course or name changes.
 	useEffect(() => {
-		onCourseChangeRef.current?.(course, courseName);
-	}, [course, courseName]);
+		onCourseChangeRef.current?.(course, courseName, savedId);
+	}, [course, courseName, savedId]);
 
 	// Notify parent whenever edit mode changes.
 	useEffect(() => {
@@ -480,7 +486,7 @@ export default function RoutePlannerPanel({
 			}
 			setCourseName(name);
 
-			await courseRepository.save(name, '', data);
+			setLastSavedId(await courseRepository.save(name, '', data));
 			setLastSavedCourse(data ?? null);
 			setChangeCount((c) => c + 1);
 		})();
@@ -488,6 +494,7 @@ export default function RoutePlannerPanel({
 	const selectCourse = (persistedCourse: PersistedCourse) => {
 		setCourse(persistedCourse.course);
 		setLastSavedCourse(persistedCourse.course);
+		setLastSavedId(persistedCourse.id);
 		setCourseName(persistedCourse.name);
 		setEditMode(false);
 		// Force RoutePlanner to remount so it re-initialises from the newly selected course.
@@ -514,7 +521,7 @@ export default function RoutePlannerPanel({
 
 		setIsSaving(true);
 		try {
-			await courseRepository.save(trimmedName, '', course);
+			setLastSavedId(await courseRepository.save(trimmedName, '', course));
 			setCourseName(trimmedName);
 			setLastSavedCourse(course);
 			setChangeCount((c) => c + 1);

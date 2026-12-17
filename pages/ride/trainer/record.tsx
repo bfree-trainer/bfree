@@ -11,6 +11,7 @@ import MyHead from 'components/MyHead';
 import { RecordActionButtons } from 'components/record/ActionButtons';
 import DummyCard from 'components/record/DummyCard';
 import FlightRecorder from 'components/record/FlightRecorder';
+import MapRideDashboard from 'components/record/MapRideDashboard';
 import MeasurementCard from 'components/record/MeasurementCard';
 import PauseModal from 'components/record/PauseModal';
 import RecordCard, { RecordCardRow, RecordDashboard } from 'components/record/RecordCard';
@@ -46,7 +47,7 @@ let TrainerEmulatorOverlay: () => JSX.Element | null = () => null;
 if (EMULATOR_ENABLED) {
 	// This dynamic require is intentional: when the env flag is false the
 	// bundler tree-shakes this branch away.
-	TrainerEmulatorOverlay = require('components/TrainerEmulator').TrainerEmulatorOverlay;
+	TrainerEmulatorOverlay = require('components/trainer/TrainerEmulator').TrainerEmulatorOverlay;
 }
 
 const PREFIX = 'record';
@@ -461,6 +462,11 @@ function getDashboardConfig(rideType: RideType) {
 			return {
 				title: 'Workout',
 				Dashboard: WorkoutDashboard,
+			};
+		case 'map':
+			return {
+				title: 'Map Ride',
+				Dashboard: MapRideDashboard,
 			};
 		case 'virtual':
 			return {

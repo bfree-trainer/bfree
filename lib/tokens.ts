@@ -31,6 +31,8 @@ export const routeColors = {
 	via: '#1976D2',
 	/** Route polyline */
 	routeLine: '#1976D2',
+	/** Part of the route already ridden */
+	ridden: '#78909C',
 	/** Course segment start marker */
 	segmentStart: '#1976D2',
 	/** Course segment end marker */
