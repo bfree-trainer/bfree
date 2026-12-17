@@ -24,6 +24,12 @@ export type RoundTripTarget = {
 	climbM?: number;
 };
 
+/** How to get from the end of a route back to its start. */
+export type WayBack = 'shortest' | 'same';
+
+/** What the planner is asked to do: plan a new trip, or bring the route back to its start. */
+export type RoundTripRequest = { target: RoundTripTarget } | { wayBack: WayBack };
+
 export type RoundTrip = {
 	/** The start, the points the route was led through, and the start again. */
 	waypoints: Coord[];

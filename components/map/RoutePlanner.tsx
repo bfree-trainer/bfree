@@ -7,9 +7,10 @@ import CircularProgress from '@mui/material/CircularProgress';
 import L from 'leaflet';
 import { AppUpdatedError } from 'lib/app_update';
 import type { Coord, CourseData, RoadSurface } from 'lib/gpx_parser';
+import haversine from 'lib/haversine';
 import { rideRepository } from 'lib/orm';
 import { extractAllGpsPoints, getPopularityWaypoints } from 'lib/popularity_routing';
-import { planRoundTrip, type RoundTripTarget } from 'lib/round_trip';
+import { planRoundTrip, type RoundTripRequest, type RoundTripTarget, type WayBack } from 'lib/round_trip';
 import { getElevations, getRoute, type HillPreference, type RouteOptions } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
 import { useEffect, useReducer, useRef, useState } from 'react';
@@ -47,6 +48,9 @@ type RouteSnapshot = Pick<RoutePlannerState, 'waypoints' | 'segments'>;
 
 /** The user is told when a round trip differs from what they asked for by more than this share. */
 const ROUND_TRIP_OFF_SHARE = 0.2;
+
+/** A route that ends this close to its start, in metres, is already back there. */
+const AT_START_M = 10;
 
 /** Upper bound on remembered undo steps. */
 const MAX_HISTORY = 100;
@@ -538,8 +542,8 @@ export default function RoutePlanner({
 	hills?: HillPreference;
 	/** Steepest grade to route over, in percent; defaults to one suiting `hills`. */
 	maxGradePct?: number;
-	/** A new object here makes the planner replace the route with a round trip. */
-	roundTripRequest?: RoundTripTarget | null;
+	/** A new object here makes the planner plan a round trip, or lead the route back to its start. */
+	roundTripRequest?: RoundTripRequest | null;
 	/** Called with something worth telling the user that isn't an error. */
 	onNotice?: (message: string) => void;
 	/** Called with a user-facing message when a leg can't be routed. */
@@ -1002,14 +1006,53 @@ export default function RoutePlanner({
 		}
 	};
 
+	/** Add a leg from the end of the route back to its start. */
+	const handleWayBack = async (way: WayBack) => {
+		const { waypoints, segments, isRouting } = stateRef.current;
+		if (isRouting || waypoints.length < 2) return;
+		const start = waypoints[0];
+		const end = waypoints[waypoints.length - 1];
+		if (haversine([end.lat, end.lon], [start.lat, start.lon]) < AT_START_M) {
+			onNoticeRef.current?.('The route already ends at its start.');
+			return;
+		}
+
+		if (way === 'same') {
+			// One leg, so that deleting the end takes the whole way back off again.
+			const segment = reverseSegments(segments).flat().slice(1);
+			dispatch({ type: 'ADD_POINT', waypoint: start, segment });
+			onNoticeRef.current?.(
+				'The way back uses the same roads. Check it for one-way streets before riding outdoors.'
+			);
+			return;
+		}
+
+		setPendingLegs([[end, start]]);
+		dispatch({ type: 'SET_ROUTING', value: true });
+		try {
+			// Straight home: no detours for climbs, flat roads, fewer turns or
+			// popular roads, and turning round at the end is fine.  Gravel is
+			// still avoided if the user wants that.
+			const path = await getRoute([end, start], { avoidUnpaved: avoidUnpavedRef.current });
+			dispatch({ type: 'ADD_POINT', waypoint: start, segment: path.slice(1) });
+		} catch (err) {
+			if (abandonEdit(err)) return;
+			reportRoutingError(err, 'no way back was added');
+			dispatch({ type: 'SET_ROUTING', value: false });
+		}
+	};
+
+	const handleRequest = (request: RoundTripRequest) =>
+		'wayBack' in request ? handleWayBack(request.wayBack) : handleRoundTrip(request.target);
+
 	// Start on each new request, but not on one from before this planner was opened.
-	const handleRoundTripRef = useRef(handleRoundTrip);
-	handleRoundTripRef.current = handleRoundTrip;
+	const handleRequestRef = useRef(handleRequest);
+	handleRequestRef.current = handleRequest;
 	const lastRoundTripRef = useRef(roundTripRequest);
 	useEffect(() => {
 		if (roundTripRequest === lastRoundTripRef.current) return;
 		lastRoundTripRef.current = roundTripRequest;
-		if (roundTripRequest) handleRoundTripRef.current(roundTripRequest);
+		if (roundTripRequest) handleRequestRef.current(roundTripRequest);
 	}, [roundTripRequest]);
 
 	// Flatten segments into a single [lat, lon][] array for the polyline.

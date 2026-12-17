@@ -34,7 +34,7 @@ import { type CourseData, courseDistanceM, getMapBounds, gpxDocument2obj } from 
 import type { PersistedCourse } from 'lib/orm';
 import { courseRepository, rideRepository } from 'lib/orm';
 import { rideTracks } from 'lib/ride_tracks';
-import type { RoundTripTarget } from 'lib/round_trip';
+import type { RoundTripRequest } from 'lib/round_trip';
 import { ANY_GRADE_PCT, DEFAULT_MAX_GRADE_PCT, type HillPreference, MAX_GRADE_CHOICES_PCT } from 'lib/routing';
 import { routeColors } from 'lib/tokens';
 import { smartDistanceUnitFormat } from 'lib/units';
@@ -213,7 +213,7 @@ export default function RoutePlannerPanel({
 	const [showHeatmap, setShowHeatmap] = useState(false);
 	/** The place last searched for, marked on the map. */
 	const [place, setPlace] = useState<Place | null>(null);
-	const [roundTripRequest, setRoundTripRequest] = useState<RoundTripTarget | null>(null);
+	const [roundTripRequest, setRoundTripRequest] = useState<RoundTripRequest | null>(null);
 	// Remember the surface preference between visits.  Read after mount so
 	// the server-rendered markup matches the first client render.
 	useEffect(() => {
@@ -577,8 +577,9 @@ export default function RoutePlannerPanel({
 						)}
 						{editMode && (
 							<RoundTripButton
-								onCreate={setRoundTripRequest}
+								onRequest={setRoundTripRequest}
 								hasRoute={Boolean(routeHasData)}
+								canReturn={(course?.tracks[0]?.segments[0]?.trackpoints?.length ?? 0) > 1}
 								compact={isCompact}
 								sx={{ flex: 'none', order: { xs: 11, sm: 0 } }}
 							/>
