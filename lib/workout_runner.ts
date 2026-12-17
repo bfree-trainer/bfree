@@ -19,6 +19,7 @@ export type RunnerResponse = {
 	message?: string; // Message shown to the rider
 	doSplit?: LapTriggerMethod; // add a split
 	doStop?: boolean | string; // stop the workout
+	notes?: string; // Notes to be stored in the log, e.g. test results
 	basicLoad?: number;
 	power?: number;
 	slope?: number;

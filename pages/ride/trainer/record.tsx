@@ -553,8 +553,8 @@ export default function RideRecord() {
 	const handleEndRide = () => {
 		if (rideType === 'workout') {
 			// Typically a workout would give us some results as notes at the
-			// end of the ride.
-			endRide('Inconclusive.');
+			// end of the ride. Keep them if we already got them.
+			endRide(currentActivityLog?.getNotes() || 'Inconclusive.');
 		} else {
 			endRide();
 		}

@@ -43,6 +43,7 @@ self.addEventListener('message', function(e) {
    *   message, // Optional message shown to the rider
    *   doSplit, // add a split by setting this to one of these: 'Distance', 'Location', 'Time', 'HeartRate'
    *   doStop, // stop the workout by making this truthy; If a string is given it will be set as a note to the log
+   *   notes, // Optional notes stored in the log right away, kept even if the rider ends the ride early
    *   // One of the following:
    *   basicLoad,
    *   power,
