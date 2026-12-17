@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { useCallback } from 'react';
 import { createGlobalState } from 'react-hooks-global-state';
 import type { createActivityLog } from './activity_log';
 import type { BtDevice } from './ble';
@@ -405,14 +406,19 @@ if (loaded.notification) {
 function useGlobalState(key: keyof GlobalState) {
 	const [value, setValue] = _useGlobalState(key);
 
-	const setAndSaveValue = (value: Parameters<typeof setValue>[0]) => {
-		setValue(value);
+	// Must be referentially stable, otherwise effects depending on the setter
+	// would rerun on every render.
+	const setAndSaveValue = useCallback(
+		(value: Parameters<typeof setValue>[0]) => {
+			setValue(value);
 
-		// Defer saving to not disturb the render loop.
-		setTimeout(() => {
-			saveConfig();
-		}, 0);
-	};
+			// Defer saving to not disturb the render loop.
+			setTimeout(() => {
+				saveConfig();
+			}, 0);
+		},
+		[setValue]
+	);
 
 	return [value, setAndSaveValue] as const;
 }
