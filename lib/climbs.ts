@@ -87,7 +87,7 @@ export function findClimbs(points: readonly (Coord & { ele?: number })[]): Climb
 }
 
 /** Evenly spaced, lightly smoothed heights along a track; points without a height are bridged. */
-function evenProfile(points: readonly (Coord & { ele?: number })[]): { heights: number[]; stepM: number } {
+export function evenProfile(points: readonly (Coord & { ele?: number })[]): { heights: number[]; stepM: number } {
 	const dist: number[] = [];
 	const ele: number[] = [];
 	let d = 0;

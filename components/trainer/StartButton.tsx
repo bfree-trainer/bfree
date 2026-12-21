@@ -11,12 +11,26 @@ import { useGlobalState } from 'lib/global';
 import { useRouter } from 'next/router';
 import { useState } from 'react';
 
-export default function StartButton({ disabled, href }: { disabled?: boolean; href: string }) {
+export default function StartButton({
+	disabled,
+	href,
+	label = 'Start',
+}: {
+	disabled?: boolean;
+	/** Where the ride starts, or a function that gets it ready; null means it couldn't. */
+	href: string | (() => Promise<string | null>);
+	label?: string;
+}) {
 	const router = useRouter();
 	const [showWarning, setShowWarning] = useState(false);
 	const [btDevice_smart_trainer] = useGlobalState('btDevice_smart_trainer');
 	const [smartTrainerControl] = useGlobalState('smart_trainer_control');
 	const hasTrainer = !!btDevice_smart_trainer || !!smartTrainerControl;
+
+	const start = async () => {
+		const url = typeof href === 'string' ? href : await href();
+		if (url) router.push(url);
+	};
 
 	const handleOnClick = (e: React.MouseEvent<HTMLElement>) => {
 		if (disabled) {
@@ -26,7 +40,7 @@ export default function StartButton({ disabled, href }: { disabled?: boolean; hr
 			setShowWarning(true);
 		} else {
 			e.preventDefault();
-			router.push(href);
+			start();
 		}
 	};
 
@@ -35,7 +49,7 @@ export default function StartButton({ disabled, href }: { disabled?: boolean; hr
 	};
 	const handleContinue = () => {
 		setShowWarning(false);
-		router.push(href);
+		start();
 	};
 
 	return (
@@ -50,7 +64,7 @@ export default function StartButton({ disabled, href }: { disabled?: boolean; hr
 								},
 							}
 				}
-				label="Start"
+				label={label}
 				icon={disabled ? <IconStartDisabled /> : <IconStart />}
 				onClick={handleOnClick}
 			/>

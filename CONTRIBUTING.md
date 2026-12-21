@@ -106,7 +106,7 @@ automatically depending on which control command the app sends:
 | File | Purpose |
 |------|---------|
 | `lib/ble/trainer_emulator.ts` | Core emulator — drop-in replacement for `createSmartTrainerController` |
-| `components/TrainerEmulator.tsx` | Overlay UI rendered on the record page |
+| `components/trainer/TrainerEmulator.tsx` | Overlay UI rendered on the record page |
 | `pages/setup/sensors.tsx` | Replaces the BLE card with the emulator setup card when the flag is set |
 | `pages/ride/record.tsx` | Conditionally renders the overlay component |
 

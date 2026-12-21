@@ -14,12 +14,13 @@ import {
 } from './surfaces';
 
 /**
- * How much of a course is on each kind of surface.  Planned routes carry
- * their surfaces; for anything else, such as imported GPX files, they're
- * looked up in the map.  `lengths` is null until that's done, or `failed`.
+ * Surfaces of the parts of a course that don't carry them.  Planned routes
+ * do; for anything else, such as imported GPX files, they're looked up in the
+ * map.  `lookup` covers the whole course once `complete`, unless it `failed`.
  */
-export default function useSurfaceLengths(course: CourseData | null): {
-	lengths: SurfaceLengths | null;
+export function useSurfaceLookup(course: CourseData | null): {
+	lookup: SurfaceLookup;
+	complete: boolean;
 	failed: boolean;
 } {
 	const [lookup, setLookup] = useState<SurfaceLookup>(new Map());
@@ -44,11 +45,18 @@ export default function useSurfaceLengths(course: CourseData | null): {
 		return () => abort.abort();
 	}, [missing, course]);
 
-	return useMemo(
-		() => ({
-			lengths: course && missing.length === 0 ? surfaceLengths(course, lookup) : null,
-			failed: course !== null && course === failedCourse,
-		}),
-		[course, missing, lookup, failedCourse]
+	return { lookup, complete: missing.length === 0, failed: course !== null && course === failedCourse };
+}
+
+/** How much of a course is on each kind of surface.  `lengths` is null until that's known, or if it `failed`. */
+export default function useSurfaceLengths(course: CourseData | null): {
+	lengths: SurfaceLengths | null;
+	failed: boolean;
+} {
+	const { lookup, complete, failed } = useSurfaceLookup(course);
+	const lengths = useMemo(
+		() => (course && complete ? surfaceLengths(course, lookup) : null),
+		[course, complete, lookup]
 	);
+	return { lengths, failed };
 }
