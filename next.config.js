@@ -25,6 +25,10 @@ module.exports = {
 		NEXT_PUBLIC_ELEVATION_TILES_URL:
 			process.env.NEXT_PUBLIC_ELEVATION_TILES_URL ||
 			'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+		// Search for places and addresses: the search endpoint of a Nominatim
+		// server. What users search for is sent there. Defaults to
+		// OpenStreetMap's, which also serves the background map.
+		NEXT_PUBLIC_GEOCODER_URL: process.env.NEXT_PUBLIC_GEOCODER_URL || 'https://nominatim.openstreetmap.org/search',
 		// Optional: use an Overpass API server for road data instead of vector
 		// tiles (full OSM tags, but needs a server that accepts the traffic).
 		NEXT_PUBLIC_OVERPASS_URL: process.env.NEXT_PUBLIC_OVERPASS_URL || '',
