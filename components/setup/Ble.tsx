@@ -7,8 +7,8 @@ import CardActions from '@mui/material/CardActions';
 import CardContent from '@mui/material/CardContent';
 import { ActionButton, SensorCard } from 'components/SensorCard';
 import { type Paired, pairDevice, readBatteryLevel, startBatteryLevelNotifications } from 'lib/ble';
-import { type GlobalState, useGlobalState } from 'lib/global';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type GlobalState, getGlobalState, useGlobalState } from 'lib/global';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 type Severity = 'error' | 'info' | 'success' | 'warning';
 
@@ -46,30 +46,62 @@ export default function Ble({
 	extraAction?: ReturnType<typeof ActionButton>;
 	children?: ReactNode;
 }) {
-	const pairedWithMessage = (btd: Paired): InfoMessage => ({
+	const btDeviceKey = `btDevice_${globalBtDeviceName}` as keyof GlobalState;
+	const battKey = `batt_${globalBtDeviceName}` as keyof GlobalState;
+	const pairedWithMessage = (btd: Paired | null): InfoMessage => ({
 		message: btd ? `Paired with\n${btd.device.name}` : 'No sensor connected',
 		severity: 'info',
 	});
 	const [btAvailable, setBtAvailable] = useState(false);
-	const [pairingRequest, setPairingRequest] = useState(false);
 	const [isPairing, setIsPairing] = useState(false);
-	// @ts-expect-error
-	const [btDevice, setBtDevice] = useGlobalState(`btDevice_${globalBtDeviceName}`);
-	// @ts-expect-error
-	const [_GloblBatteryLevel, setGloblBatteryLevel] = useGlobalState(`batt_${globalBtDeviceName}`);
-	const [batteryLevel, setBatteryLevel] = useState(-1);
-	const [info, setInfo] = useState<InfoMessage>(pairedWithMessage(btDevice));
+	const [btDevice, setBtDevice] = useGlobalState(btDeviceKey) as [Paired | null, (v: Paired | null) => void];
+	// Battery level is kept in the global state so that it survives leaving and
+	// coming back to this page.
+	const [batteryLevel, setBatteryLevel] = useGlobalState(battKey) as [number, (v: number) => void];
+	const [info, setInfo] = useState<InfoMessage>(() => pairedWithMessage(btDevice));
+
+	// The BLE callbacks registered in pairDevice() outlive the render (and even
+	// the mount) they were created in, so they must never capture state or
+	// props directly. Everything they need is read through this ref instead.
+	const latest = useRef({ connectCb, disconnectCb });
+	latest.current = { connectCb, disconnectCb };
+	const mounted = useRef(false);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
+
+	// Keep the status message in sync if the device changes behind our back,
+	// e.g. it was unpaired because a reconnect failed while on another page.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only re-run when the device changes.
+	useEffect(() => {
+		if (!isPairing) {
+			setInfo((prev) => (prev.severity === 'info' ? pairedWithMessage(btDevice) : prev));
+		}
+	}, [btDevice]);
+
+	/**
+	 * Unpair a specific device. Operates on the device given as an argument and
+	 * the current global state, never on a value captured in an old render.
+	 */
+	const unpair = (dev: Paired | null) => {
+		if (!dev) return;
+		dev.disconnect();
+		// Only clear the global slot if it still holds this device; a newer
+		// device might have been paired in the meantime.
+		if (getGlobalState(btDeviceKey) === dev) {
+			setBtDevice(null);
+			setBatteryLevel(-1);
+		}
+		latest.current.disconnectCb(dev);
+	};
 
 	const unpairDevice = () => {
-		if (btDevice) {
-			if (btDevice.device.gatt.connected) {
-				btDevice.disconnect();
-			}
-			setBtDevice(null);
-			setInfo(pairedWithMessage(null));
-			disconnectCb(btDevice);
-			setIsPairing(false);
-		}
+		unpair(getGlobalState(btDeviceKey) as Paired | null);
+		setInfo(pairedWithMessage(null));
+		setIsPairing(false);
 	};
 
 	useEffect(() => {
@@ -79,63 +111,65 @@ export default function Ble({
 			.catch(() => {});
 	}, []);
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: intentionally limited deps (carried over from ESLint).
-	useEffect(() => {
-		if (pairingRequest) {
-			setPairingRequest(false);
-			setIsPairing(true);
-			if (btDevice && btDevice.device.gatt.connected) {
-				unpairDevice();
-			}
+	const scanDevices = async () => {
+		if (isPairing) return;
+		setIsPairing(true);
 
-			(async () => {
-				try {
-					setInfo({ message: 'Searching for sensor\u2026', severity: 'info' });
+		// Drop the old device first, connected or not, so that its reconnect
+		// handler can't interfere with the new one.
+		unpair(getGlobalState(btDeviceKey) as Paired | null);
 
-					const newBtDevice = await pairDevice(
-						filter || null,
-						['battery_service', ...(optionalServices ?? [])],
-						async ({ device: _device, server }) => {
-							try {
-								// Get battery level just once
-								try {
-									setBatteryLevel(await readBatteryLevel(server));
-									startBatteryLevelNotifications(server, setGloblBatteryLevel);
-								} catch (err) {
-									console.log(`Device ${device.name} doesn't support battery_level`);
-								}
+		try {
+			setInfo({ message: 'Searching for sensor\u2026', severity: 'info' });
 
-								await connectCb(server);
-							} catch (err) {
-								console.error(err);
-								setInfo({ message: `${err}`, severity: 'error' });
-							}
-						},
-						() => {
-							// Unpair if we can't reconnect.
-							unpairDevice();
+			let newBtDevice: Paired | null = null;
+			newBtDevice = await pairDevice(
+				filter || null,
+				['battery_service', ...(optionalServices ?? [])],
+				async ({ device, server }) => {
+					try {
+						try {
+							setBatteryLevel(await readBatteryLevel(server));
+							await startBatteryLevelNotifications(server, setBatteryLevel);
+						} catch (err) {
+							console.log(`Device ${device.name} doesn't support battery_level`);
 						}
-					);
 
-					const { device } = newBtDevice;
-					setInfo(pairedWithMessage(newBtDevice));
-					setBtDevice(newBtDevice);
-				} catch (err) {
-					const msg = `${err}`;
-					if (msg.startsWith('NotFoundError: User cancelled')) {
-						setInfo({ message: 'Pairing cancelled', severity: 'warning' });
-					} else {
-						setInfo({ message: `${err}`, severity: 'error' });
+						await latest.current.connectCb(server);
+					} catch (err) {
+						console.error(err);
+						if (mounted.current) {
+							setInfo({ message: `${err}`, severity: 'error' });
+						}
 					}
-				} finally {
-					setIsPairing(false);
+				},
+				() => {
+					// Unpair if we can't reconnect.
+					unpair(newBtDevice);
+					if (mounted.current) {
+						setInfo({ message: 'Connection lost', severity: 'warning' });
+					}
 				}
-			})();
-		}
-	}, [pairingRequest]);
+			);
 
-	const scanDevices = () => {
-		setPairingRequest(true);
+			setBtDevice(newBtDevice);
+			if (mounted.current) {
+				setInfo(pairedWithMessage(newBtDevice));
+			}
+		} catch (err) {
+			const msg = `${err}`;
+			if (!mounted.current) {
+				// Nothing to show.
+			} else if (msg.startsWith('NotFoundError: User cancelled')) {
+				setInfo({ message: 'Pairing cancelled', severity: 'warning' });
+			} else {
+				setInfo({ message: msg, severity: 'error' });
+			}
+		} finally {
+			if (mounted.current) {
+				setIsPairing(false);
+			}
+		}
 	};
 
 	return (

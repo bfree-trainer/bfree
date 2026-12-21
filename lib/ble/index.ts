@@ -49,18 +49,22 @@ export async function pairDevice(
 	};
 
 	const device = await navigator.bluetooth.requestDevice(options);
-	const onDisconnected = (e) => {
-		console.log(`> Bluetooth Device "${e.currentTarget.gatt.device.name}" disconnected`);
+	// Set once the device has been explicitly unpaired. A reconnect attempt that
+	// is still in flight must not resurrect the device after that.
+	let disposed = false;
+	const onDisconnected = () => {
+		if (disposed) return;
+		console.log(`> Bluetooth Device "${device.name}" disconnected`);
 		connect(device)
 			.then(async (server) => {
-				const btDevice = {
-					device,
-					server,
-				};
-
-				await connectCb(btDevice);
+				if (disposed) {
+					device.gatt.disconnect();
+					return;
+				}
+				await connectCb({ device, server });
 			})
 			.catch((err) => {
+				if (disposed) return;
 				console.error(`> Bluetooth Device "${device.name}" reconnect failed: `, err);
 				onDisconnectedCb();
 			});
@@ -83,8 +87,11 @@ export async function pairDevice(
 		device,
 		disconnect: () => {
 			console.log(`> Disconnecting ${device.name}`);
+			disposed = true;
 			device.removeEventListener('gattserverdisconnected', onDisconnected);
-			device.gatt.disconnect();
+			if (device.gatt.connected) {
+				device.gatt.disconnect();
+			}
 		},
 	};
 }
