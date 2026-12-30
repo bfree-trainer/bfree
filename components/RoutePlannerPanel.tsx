@@ -478,7 +478,7 @@ export default function RoutePlannerPanel({
 			} else if (data && data.tracks.length && data.tracks[0].name) {
 				name = data.tracks[0].name;
 			} else {
-				name = DEFAULT_COURSE_NAME;
+				name = file?.name.replace(/\.gpx(\.gz)?$/i, '').trim() || DEFAULT_COURSE_NAME;
 			}
 			setCourseName(name);
 

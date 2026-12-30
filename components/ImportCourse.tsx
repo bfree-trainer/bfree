@@ -68,7 +68,7 @@ export default function ImportCourseDialog({
 				<DialogTitle>Import Course</DialogTitle>
 				<DialogContent>
 					<DialogContentText sx={{ maxWidth: '25em' }}>
-						Course name can be read from the imported file by leaving the name field blank.
+						Leave the name blank to use the name in the file, or the file name if it has none.
 					</DialogContentText>
 					<Stack spacing={3}>
 						<TextField
