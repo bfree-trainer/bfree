@@ -10,6 +10,7 @@ import MyHead from 'components/MyHead';
 import RoutePlannerPanel from 'components/RoutePlannerPanel';
 import Title from 'components/Title';
 import downloadBlob from 'lib/download_blob';
+import { courseData2fit } from 'lib/fit_course';
 import { formatDuration } from 'lib/format';
 import { useGlobalState } from 'lib/global';
 import { type CourseData, courseData2gpx, courseDistanceM } from 'lib/gpx_parser';
@@ -49,11 +50,19 @@ export default function RoadCourse() {
 		setCourseName(name);
 	}, []);
 
-	const handleDownload = () => {
+	const handleDownloadGpx = () => {
 		if (!course) return;
 		const gpx = courseData2gpx(course, courseName);
 		const blob = new Blob([gpx], { type: 'application/gpx+xml' });
 		const filename = `${courseName || 'course'}.gpx`;
+		downloadBlob(blob, filename);
+	};
+
+	const handleDownloadFit = () => {
+		if (!course) return;
+		const fit = courseData2fit(course, courseName || 'course', avgSpeedMps ?? undefined);
+		const blob = new Blob([fit], { type: 'application/vnd.ant.fit' });
+		const filename = `${courseName || 'course'}.fit`;
 		downloadBlob(blob, filename);
 	};
 
@@ -87,7 +96,13 @@ export default function RoadCourse() {
 					label="Download GPX"
 					icon={<IconDownload />}
 					disabled={!course || !courseDistM}
-					onClick={handleDownload}
+					onClick={handleDownloadGpx}
+				/>
+				<BottomNavigationAction
+					label="Download FIT"
+					icon={<IconDownload />}
+					disabled={!course || !courseDistM}
+					onClick={handleDownloadFit}
 				/>
 			</BottomNavi>
 		</>
