@@ -460,7 +460,9 @@ export default function RoutePlannerPanel({
 
 			if (file) {
 				data = await importGpx(file);
-				setCourse(data ?? null);
+				// The error has been shown already. Keep the current course.
+				if (!data) return;
+				setCourse(data);
 			} else {
 				data = {
 					tracks: [],

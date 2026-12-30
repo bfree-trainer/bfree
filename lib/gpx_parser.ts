@@ -49,8 +49,9 @@ function* elIter<T>(el: HTMLCollectionOf<Element>, callback: (el: Element) => T)
 	}
 }
 
-function getElValue(el: HTMLCollectionOf<Element>) {
-	return el[0].childNodes[0].nodeValue;
+/** Text of the first element, or undefined if there is none or it's empty. Most GPX elements are optional. */
+function getElValue(el: HTMLCollectionOf<Element>): string | undefined {
+	return el[0]?.textContent.trim() || undefined;
 }
 
 /**
@@ -178,7 +179,11 @@ function escapeXml(s: string): string {
 	return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-export function courseData2gpx(data: CourseData): string {
+/**
+ * Encode a course as a GPX document.
+ * @param name is used for the tracks that don't have a name of their own, such as planned routes.
+ */
+export function courseData2gpx(data: CourseData, name?: string): string {
 	const lines: string[] = [
 		'<?xml version="1.0" encoding="UTF-8"?>',
 		'<gpx version="1.1" creator="Bfree" xmlns="http://www.topografix.com/GPX/1/1">',
@@ -201,7 +206,8 @@ export function courseData2gpx(data: CourseData): string {
 
 	for (const track of data.tracks) {
 		lines.push('  <trk>');
-		if (track.name) lines.push(`    <name>${escapeXml(track.name)}</name>`);
+		const trackName = track.name || name;
+		if (trackName) lines.push(`    <name>${escapeXml(trackName)}</name>`);
 		for (const seg of track.segments) {
 			lines.push('    <trkseg>');
 			for (const tp of seg.trackpoints) {
