@@ -51,7 +51,7 @@ export default function RoadCourse() {
 
 	const handleDownload = () => {
 		if (!course) return;
-		const gpx = courseData2gpx(course);
+		const gpx = courseData2gpx(course, courseName);
 		const blob = new Blob([gpx], { type: 'application/gpx+xml' });
 		const filename = `${courseName || 'course'}.gpx`;
 		downloadBlob(blob, filename);
